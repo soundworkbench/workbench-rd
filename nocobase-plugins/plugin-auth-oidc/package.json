@@ -28,7 +28,7 @@
     "react-dom": "^18.2.0"
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
+    "@types/node": "^26.6.11",
     "@types/react": "^18.3.20",
     "esbuild": "^0.25.2",
     "typescript": "^5.8.3",
