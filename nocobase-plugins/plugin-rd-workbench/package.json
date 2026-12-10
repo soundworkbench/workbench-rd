@@ -39,7 +39,7 @@
     "@types/three": "^0.187.0",
     "esbuild": "0.28.2",
     "jsdom": "26.1.0",
-    "lucide-react": "0.577.0",
+    "lucide-react": "1.88.0",
     "occt-import-js": "^0.0.23",
     "pdf-lib": "^1.17.1",
     "react": "19.3.1",
