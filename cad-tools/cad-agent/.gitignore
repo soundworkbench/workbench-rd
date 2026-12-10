@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.swb-cad/
+*.log
+.env
+.env.local

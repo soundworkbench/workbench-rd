@@ -1,0 +1,149 @@
+{
+  "$schema": "https://soundworkbench.internal/schemas/orcad-cis-dbc.v1.json",
+  "schemaVersion": "1.0",
+  "profileName": "SWB_PLM_ORCAD_CIS",
+  "description": "SoundWorkbench PLM 27,193+ SAP 物料主数据直连配置（Cadence OrCAD Capture CIS -> PostgreSQL ODBC -> public.v_plm_ecad_parts）",
+  "connection": {
+    "driver": "PostgreSQL Unicode(x64)",
+    "odbcDsn": "SWB_PLM_PG",
+    "sslMode": "require",
+    "readOnly": true,
+    "table": "public.v_plm_ecad_parts",
+    "keyColumn": "ipn",
+    "credentialsPolicy": "Configured locally inside Windows ODBC Data Source Administrator (plm_ecad_readonly); never stored in Git."
+  },
+  "partTypeDelimiter": "/",
+  "fieldMappings": [
+    {
+      "cisProperty": "Part Number",
+      "dbColumn": "ipn",
+      "propertyType": "Part_Number",
+      "transferToDesign": true,
+      "visible": false,
+      "keyField": true,
+      "description": "SAP 唯一内部料号（IPN）"
+    },
+    {
+      "cisProperty": "Description",
+      "dbColumn": "part_name",
+      "propertyType": "Normal",
+      "transferToDesign": true,
+      "visible": false,
+      "description": "SAP 标准物料名称"
+    },
+    {
+      "cisProperty": "Value",
+      "dbColumn": "spec",
+      "propertyType": "Value",
+      "transferToDesign": true,
+      "visible": true,
+      "description": "规格参数 / 阻容值"
+    },
+    {
+      "cisProperty": "Part Type",
+      "dbColumn": "category",
+      "propertyType": "Part_Type",
+      "transferToDesign": true,
+      "visible": false,
+      "description": "物料分类目录树"
+    },
+    {
+      "cisProperty": "Material Type",
+      "dbColumn": "product_type",
+      "propertyType": "Normal",
+      "transferToDesign": true,
+      "visible": false,
+      "description": "SAP 物料类型（9001/9006/9003/9004）"
+    },
+    {
+      "cisProperty": "Preferred Tier",
+      "dbColumn": "reuse_tier",
+      "propertyType": "Normal",
+      "transferToDesign": true,
+      "visible": false,
+      "description": "复用优选等级（CBB 复用 / 优选标准件 / 专用件）"
+    },
+    {
+      "cisProperty": "Part Status",
+      "dbColumn": "lifecycle",
+      "propertyType": "Normal",
+      "transferToDesign": true,
+      "visible": false,
+      "description": "PLM 生命周期状态（WIP / 变更中 / 已发布 / 已停用）"
+    },
+    {
+      "cisProperty": "Manufacturer",
+      "dbColumn": "manufacturer",
+      "propertyType": "Normal",
+      "transferToDesign": true,
+      "visible": false,
+      "description": "主选 AVL 品牌/制造商"
+    },
+    {
+      "cisProperty": "MPN",
+      "dbColumn": "mpn",
+      "propertyType": "Normal",
+      "transferToDesign": true,
+      "visible": false,
+      "description": "主选制造商料号（MPN）"
+    },
+    {
+      "cisProperty": "AVL Summary",
+      "dbColumn": "avl_summary",
+      "propertyType": "Normal",
+      "transferToDesign": false,
+      "visible": false,
+      "description": "全量有效 AVL 备选清单预览"
+    },
+    {
+      "cisProperty": "Has BOM",
+      "dbColumn": "has_bom",
+      "propertyType": "Normal",
+      "transferToDesign": false,
+      "visible": false,
+      "description": "是否存在下级 BOM（识别组件/模组）"
+    },
+    {
+      "cisProperty": "PLM Updated At",
+      "dbColumn": "updated_at",
+      "propertyType": "Normal",
+      "transferToDesign": false,
+      "visible": false,
+      "description": "PLM 最近同步更新时间"
+    }
+  ],
+  "cisHighlightRules": [
+    {
+      "column": "lifecycle",
+      "equals": "已停用",
+      "severity": "error",
+      "colorHex": "#D92D20",
+      "guidance": "严禁新设计选用已停用料号，请在 PLM 中查询优选替代件"
+    },
+    {
+      "column": "lifecycle",
+      "equals": "变更中",
+      "severity": "warning",
+      "colorHex": "#D97706",
+      "guidance": "该物料处于 ECN 变更中，发布前请确认最新受控版本"
+    },
+    {
+      "column": "reuse_tier",
+      "equals": "CBB 复用",
+      "severity": "preferred",
+      "colorHex": "#059669",
+      "guidance": "CBB 公共构建模块，强烈优先复用"
+    },
+    {
+      "column": "reuse_tier",
+      "equals": "优选标准件",
+      "severity": "preferred",
+      "colorHex": "#2563EB",
+      "guidance": "公司优选标准件，优先选用"
+    }
+  ],
+  "bomExportPreset": {
+    "header": "Designator,Quantity,IPN,MPN,Manufacturer,Value,Footprint,Description",
+    "propertyString": "{Reference}\t{Quantity}\t{Part Number}\t{MPN}\t{Manufacturer}\t{Value}\t{PCB Footprint}\t{Description}"
+  }
+}

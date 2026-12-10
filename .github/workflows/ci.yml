@@ -1,0 +1,193 @@
+name: CI — Guardrails, Packages & Smoke Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guardrails:
+    name: Repository Guardrails
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run repository guardrails
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            node scripts/verify-all.mjs --guardrails-only --base-ref "origin/$BASE_REF"
+          else
+            npm run check:guardrails
+          fi
+
+  plugin-rd-workbench:
+    name: Plugin — rd-workbench
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: nocobase-plugins/plugin-rd-workbench/package-lock.json
+
+      - name: Install dependencies
+        working-directory: nocobase-plugins/plugin-rd-workbench
+        run: npm ci --no-audit --no-fund --legacy-peer-deps
+
+      - name: Typecheck, build and test
+        working-directory: nocobase-plugins/plugin-rd-workbench
+        run: |
+          npm run typecheck
+          npm run build
+          npm test
+
+  plugin-auth-oidc:
+    name: Plugin — auth-oidc
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        working-directory: nocobase-plugins/plugin-auth-oidc
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund --legacy-peer-deps
+          else
+            npm install --no-audit --no-fund --legacy-peer-deps
+          fi
+
+      - name: Typecheck, build and test
+        working-directory: nocobase-plugins/plugin-auth-oidc
+        run: |
+          npm run typecheck
+          npm run build
+          npm test
+
+  nocobase-scripts:
+    name: Bootstrap Scripts — nocobase-scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: nocobase-scripts/package-lock.json
+
+      - name: Install dependencies
+        working-directory: nocobase-scripts
+        run: npm ci --no-audit --no-fund --legacy-peer-deps
+
+      - name: Typecheck and test
+        working-directory: nocobase-scripts
+        run: |
+          npm run typecheck
+          npm test
+
+  cad-tools-ts:
+    name: CAD Tools — TypeScript Agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install, typecheck and test CAD TypeScript packages
+        run: |
+          found=0
+          for pkg in cad-tools/*/package.json; do
+            [ -f "$pkg" ] || continue
+            found=1
+            dir="$(dirname "$pkg")"
+            echo "Verifying $dir"
+            if [ -f "$dir/package-lock.json" ]; then
+              npm --prefix "$dir" ci --no-audit --no-fund --legacy-peer-deps
+            else
+              npm --prefix "$dir" install --no-audit --no-fund --legacy-peer-deps
+            fi
+            npm --prefix "$dir" run typecheck
+            npm --prefix "$dir" test
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "No TypeScript packages found under cad-tools/"
+            exit 1
+          fi
+
+  cad-tools-python:
+    name: CAD Tools — Python ECAD Bridge
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Python unit tests
+        run: python -m unittest discover -s cad-tools/ecad-bridge/tests -v
+
+  step-bench-smoke:
+    name: STEP Parser Baseline Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run STEP benchmark smoke check
+        run: |
+          if [ -f scripts/bench/step-bench.mjs ]; then
+            node scripts/bench/step-bench.mjs --smoke
+          else
+            echo "scripts/bench/step-bench.mjs not present yet; verifying Node runtime and org default contract."
+            node -e "const fs = require('node:fs'); const org = JSON.parse(fs.readFileSync('org/default/organization.json', 'utf8')); if (org.organizationId !== 'default') process.exit(1);"
+          fi

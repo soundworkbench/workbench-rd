@@ -1,0 +1,15 @@
+{
+  "name": "soundworkbench-rd",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SoundWorkbench RD — Open-Core IPD + PLM Engineering Workbench",
+  "scripts": {
+    "check:guardrails": "node scripts/verify-all.mjs --guardrails-only",
+    "check:all": "node scripts/verify-all.mjs --guardrails-only && npm --prefix nocobase-plugins/plugin-rd-workbench run typecheck && npm --prefix nocobase-plugins/plugin-rd-workbench test && npm --prefix nocobase-plugins/plugin-auth-oidc run typecheck && npm --prefix nocobase-plugins/plugin-auth-oidc test && npm --prefix nocobase-scripts run typecheck && npm --prefix nocobase-scripts test"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}

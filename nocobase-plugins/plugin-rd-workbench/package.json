@@ -1,0 +1,53 @@
+{
+  "name": "@soundworkbench/plugin-rd-workbench",
+  "displayName": "SoundWorkbench R&D Workbench",
+  "displayName.zh-CN": "SoundWorkbench 研发工作台（IPD + PLM）",
+  "description": "SoundWorkbench R&D Workbench (IPD Projects, Flow, Waist Architecture, Product/Tech Tree & PLM) for NocoBase 2.2.57",
+  "description.zh-CN": "SoundWorkbench 研发工作台原生插件（研发项目、开发流程、细腰架构、产品树、技术树、PLM 物料/EBOM/ECN/CAD/SAP）",
+  "version": "2.2.60",
+  "main": "./dist/server/index.js",
+  "license": "MIT",
+  "files": [
+    "server.js",
+    "client.js",
+    "dist",
+    "README.md",
+    "package.json"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "pack:tgz": "mkdir -p dist-tar && npm pack --pack-destination dist-tar"
+  },
+  "peerDependencies": {
+    "@nocobase/acl": "2.x",
+    "@nocobase/actions": "2.x",
+    "@nocobase/client": "2.x",
+    "@nocobase/database": "2.x",
+    "@nocobase/server": "2.x",
+    "@nocobase/utils": "2.x",
+    "antd": "5.x",
+    "dayjs": "^1.11.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "^0.187.0",
+    "esbuild": "0.28.2",
+    "jsdom": "26.1.0",
+    "lucide-react": "0.577.0",
+    "occt-import-js": "^0.0.23",
+    "pdf-lib": "^1.17.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "^0.187.0",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vitest": "3.2.7",
+    "zod": "3.25.76"
+  }
+}

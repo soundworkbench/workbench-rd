@@ -1,0 +1,97 @@
+name: Release — Automated Build, Checksums & GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Verify, Package & Publish Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install active subpackage dependencies
+        run: |
+          npm --prefix nocobase-plugins/plugin-rd-workbench ci --no-audit --no-fund --legacy-peer-deps
+          if [ -f nocobase-plugins/plugin-auth-oidc/package-lock.json ]; then
+            npm --prefix nocobase-plugins/plugin-auth-oidc ci --no-audit --no-fund --legacy-peer-deps
+          else
+            npm --prefix nocobase-plugins/plugin-auth-oidc install --no-audit --no-fund --legacy-peer-deps
+          fi
+          npm --prefix nocobase-scripts ci --no-audit --no-fund --legacy-peer-deps
+          for pkg in cad-tools/*/package.json; do
+            [ -f "$pkg" ] || continue
+            dir="$(dirname "$pkg")"
+            if [ -f "$dir/package-lock.json" ]; then
+              npm --prefix "$dir" ci --no-audit --no-fund --legacy-peer-deps
+            else
+              npm --prefix "$dir" install --no-audit --no-fund --legacy-peer-deps
+            fi
+          done
+
+      - name: Run full verification suite before packaging
+        run: |
+          npm run check:all
+          for pkg in cad-tools/*/package.json; do
+            [ -f "$pkg" ] || continue
+            dir="$(dirname "$pkg")"
+            npm --prefix "$dir" run typecheck
+            npm --prefix "$dir" test
+          done
+          python -m unittest discover -s cad-tools/ecad-bridge/tests -v
+
+      - name: Build and pack release artifacts
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          mkdir -p release-assets
+          npm --prefix nocobase-plugins/plugin-rd-workbench run build
+          npm --prefix nocobase-plugins/plugin-rd-workbench pack --pack-destination ../../release-assets
+          npm --prefix nocobase-plugins/plugin-auth-oidc run build
+          npm --prefix nocobase-plugins/plugin-auth-oidc pack --pack-destination ../../release-assets
+          tar -czf "release-assets/cad-tools-${TAG_NAME}.tar.gz" \
+            --exclude='node_modules' \
+            --exclude='__pycache__' \
+            --exclude='.venv' \
+            cad-tools
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          LC_ALL=C sha256sum *.tgz *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release via built-in gh CLI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG_NAME" \
+            release-assets/*.tgz \
+            release-assets/*.tar.gz \
+            release-assets/SHA256SUMS.txt \
+            --title "$TAG_NAME" \
+            --generate-notes

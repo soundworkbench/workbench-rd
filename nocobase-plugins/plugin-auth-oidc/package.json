@@ -1,0 +1,37 @@
+{
+  "name": "@soundworkbench/plugin-auth-oidc",
+  "displayName": "SoundWorkbench OIDC Auth",
+  "displayName.zh-CN": "SoundWorkbench 统一认证（OIDC）",
+  "description": "Lightweight OIDC authentication plugin for NocoBase 2.2.57 with PKCE S256, native RS256 JWKS verification, fail-closed allowlist, and one-time HttpOnly ticket exchange.",
+  "description.zh-CN": "面向 NocoBase 2.2.57 的轻量化统一认证（OIDC）插件，支持 PKCE S256、原生 RS256 JWKS 验签、白名单 Fail-Closed 与一次性 HttpOnly 票据换取。",
+  "version": "2.2.57",
+  "license": "Apache-2.0",
+  "main": "./dist/server/index.js",
+  "files": [
+    "dist",
+    "server.js",
+    "client.js",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@nocobase/auth": "2.x",
+    "@nocobase/client": "2.x",
+    "@nocobase/database": "2.x",
+    "@nocobase/server": "2.x",
+    "antd": "5.x",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^18.3.20",
+    "esbuild": "^0.25.2",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  }
+}

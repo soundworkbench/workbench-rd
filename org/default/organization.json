@@ -1,0 +1,100 @@
+{
+  "schemaVersion": "1.0.0",
+  "organizationId": "default",
+  "brandName": "SoundWorkbench RD",
+  "shortName": "RD Workbench",
+  "tagline": "Open-Core IPD + PLM Engineering Workbench",
+  "locale": "en-US",
+  "theme": {
+    "preset": "neutral-light",
+    "designPackages": [],
+    "tokens": {
+      "primary": "#2563EB",
+      "primaryHover": "#1D4ED8",
+      "surface": "#FFFFFF",
+      "surfaceSubtle": "#F8FAFC",
+      "border": "#E2E8F0",
+      "textPrimary": "#0F172A",
+      "textSecondary": "#475569",
+      "accentSuccess": "#16A34A",
+      "accentWarning": "#D97706",
+      "accentDanger": "#DC2626",
+      "fontSans": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+      "fontMono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, monospace"
+    }
+  },
+  "endpoints": {
+    "appBaseUrl": "https://rd.example.com",
+    "authBaseUrl": "https://auth.example.com",
+    "planningBaseUrl": "https://planning.example.com",
+    "erpBridgeUrl": "https://erp.example.com"
+  },
+  "envRefs": {
+    "oidcClientId": "RD_OIDC_CLIENT_ID",
+    "oidcClientSecret": "RD_OIDC_CLIENT_SECRET",
+    "oidcAllowlist": "NOCOBASE_OIDC_ALLOWLIST",
+    "sessionSecret": "RD_SESSION_SECRET",
+    "planningToken": "PLANNING_MCP_TOKEN",
+    "syncToken": "RD_SYNC_TOKEN",
+    "snapshotDbUrl": "RD_SNAPSHOT_DB_URL"
+  },
+  "erp": {
+    "system": "generic-sap",
+    "materialTypes": {
+      "FERT": {
+        "code": "FERT",
+        "label": "Finished Product",
+        "category": "finished",
+        "makeOrBuy": "make"
+      },
+      "HALB": {
+        "code": "HALB",
+        "label": "Semifinished Assembly",
+        "category": "semifinished",
+        "makeOrBuy": "make"
+      },
+      "ROH": {
+        "code": "ROH",
+        "label": "Raw Material",
+        "category": "raw",
+        "makeOrBuy": "buy"
+      },
+      "HAWA": {
+        "code": "HAWA",
+        "label": "Trading Goods",
+        "category": "purchased",
+        "makeOrBuy": "buy"
+      }
+    }
+  },
+  "demoProducts": [
+    {
+      "code": "DEMO-X1-001",
+      "name": "DemoDevice X1",
+      "family": "Handheld Instruments",
+      "materialType": "FERT",
+      "lifecycle": "pilot"
+    },
+    {
+      "code": "DEMO-A1-001",
+      "name": "DemoArray A1",
+      "family": "Sensor Arrays",
+      "materialType": "FERT",
+      "lifecycle": "mass-production"
+    },
+    {
+      "code": "DEMO-DAQ-001",
+      "name": "DemoDAQ Go",
+      "family": "Data Acquisition",
+      "materialType": "FERT",
+      "lifecycle": "development"
+    }
+  ],
+  "features": {
+    "plm3dViewer": true,
+    "controlledVault": true,
+    "releaseWatermarking": true,
+    "cadLightIntegration": true,
+    "nativeHybridWorkbench": true
+  }
+}

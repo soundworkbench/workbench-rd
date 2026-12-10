@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build & local runtime storage
+storage/
+release-assets/
+*.log
+.DS_Store
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local CAD workspace state
+.swb-cad/

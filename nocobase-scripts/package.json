@@ -1,0 +1,26 @@
+{
+  "name": "@soundworkbench/nocobase-workbench-2-bootstrap",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Idempotent REST API bootstrapper for SoundWorkbench Native Hybrid Workbench 2.0 on NocoBase 2.2.57",
+  "scripts": {
+    "bootstrap": "tsx src/bootstrap.ts",
+    "dry-run": "tsx src/bootstrap.ts --dry-run",
+    "verify": "tsx src/bootstrap.ts --verify-only",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vitest": "3.2.7"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}
