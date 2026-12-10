@@ -67,12 +67,12 @@ jobs:
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: |
-          mkdir -p release-assets
+          mkdir -p "$GITHUB_WORKSPACE/release-assets"
           npm --prefix nocobase-plugins/plugin-rd-workbench run build
-          npm --prefix nocobase-plugins/plugin-rd-workbench pack --pack-destination ../../release-assets
+          (cd nocobase-plugins/plugin-rd-workbench && npm pack --pack-destination "$GITHUB_WORKSPACE/release-assets")
           npm --prefix nocobase-plugins/plugin-auth-oidc run build
-          npm --prefix nocobase-plugins/plugin-auth-oidc pack --pack-destination ../../release-assets
-          tar -czf "release-assets/cad-tools-${TAG_NAME}.tar.gz" \
+          (cd nocobase-plugins/plugin-auth-oidc && npm pack --pack-destination "$GITHUB_WORKSPACE/release-assets")
+          tar -czf "$GITHUB_WORKSPACE/release-assets/cad-tools-${TAG_NAME}.tar.gz" \
             --exclude='node_modules' \
             --exclude='__pycache__' \
             --exclude='.venv' \
