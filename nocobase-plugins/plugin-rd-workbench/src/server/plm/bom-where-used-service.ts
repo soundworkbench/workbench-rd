@@ -239,7 +239,7 @@ export async function getWhereUsed(
 
   const topLevelMap = new Map<string, PlmWhereUsedTopLevelProduct>();
   for (const sp of sapParents) {
-    if (sp.isTopLevel || sp.productType === 'FERT' || sp.productType === '9001') {
+    if (sp.isTopLevel || sp.productType === 'FERT') {
       if (!topLevelMap.has(sp.parentMaterial)) {
         topLevelMap.set(sp.parentMaterial, {
           material: sp.parentMaterial,

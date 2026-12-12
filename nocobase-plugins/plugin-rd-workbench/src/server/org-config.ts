@@ -61,7 +61,7 @@ export const DEFAULT_ORG_CONFIG: Readonly<OrgConfig> = Object.freeze({
   defaultHostUrl: 'https://workbench.example.com',
   feishuProjectBaseUrl: 'https://plan.example.com/project/detail',
   sapMaterialTypeLabels: { ...DEFAULT_PRODUCT_TYPE_LABELS },
-  sapPriorityProductTypes: ['9001', '9006', '9003', '9004'],
+  sapPriorityProductTypes: ['FERT', 'HALB', 'HAWA', 'ROH'],
   demoSeedMeta: {
     companyName: 'SoundWorkbench',
     defaultSupplierPrefix: 'SUP',

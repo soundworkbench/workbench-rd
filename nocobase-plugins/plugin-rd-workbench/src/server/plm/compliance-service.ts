@@ -14,8 +14,9 @@ import type {
   PlmRevisionEntry,
 } from '../../shared/plm/index';
 import type { WorkbenchActor } from '../auth-helpers';
+import { assertAvlApprovalAllowed, lockAvlGuardEvidence } from '../part-selector/avl-guard';
+import { avlKey, findExistingAvlCandidate, isActiveAvlCandidate, lockRequirements } from '../part-selector/workflow-dedup';
 import {
-  assertActiveEcnForMaterial,
   enforceSeparationOfDuties,
   mapCadRow,
   mapPartRow,
@@ -300,36 +301,45 @@ export async function createRequirement(
       '二供 AVL 验证记录不可直接创建为 approved/rejected，必须经由批准入库审批流',
     );
   }
-  const model = db.getCollection('rd_plm_requirements')!.model;
-  const existing = (await model.findAll()).map(toPlain);
-  const prefix = data.recordType === 'avl_qual' ? 'AVLQ' : 'RTM';
-  const seq = nextSequenceNumber(
-    existing.map((r) => String(r.req_no ?? '')),
-    new RegExp(`^${prefix}-(\\d+)$`),
-  );
-  const reqNo = data.reqNo?.trim() || `${prefix}-${String(seq).padStart(3, '0')}`;
+  return db.sequelize.transaction(async (transaction) => {
+    await lockRequirements(db, transaction);
+    if (data.recordType === 'avl_qual' && isActiveAvlCandidate(initialStatus)) {
+      const prior = await findExistingAvlCandidate(db, {
+        material: data.material, supplier: data.supplierName, mpn: data.mpn,
+      }, transaction);
+      if (prior) throw new PlmServiceError('DUPLICATE_AVL_CANDIDATE', 409, '已有相同的二供核验记录', { reqNo: prior });
+    }
+    const model = db.getCollection('rd_plm_requirements')!.model;
+    const existing = (await model.findAll({ transaction })).map(toPlain);
+    const prefix = data.recordType === 'avl_qual' ? 'AVLQ' : 'RTM';
+    const seq = nextSequenceNumber(
+      existing.map((r) => String(r.req_no ?? '')),
+      new RegExp(`^${prefix}-(\\d+)$`),
+    );
+    const reqNo = data.reqNo?.trim() || `${prefix}-${String(seq).padStart(3, '0')}`;
 
-  const created = await model.create({
-    req_no: reqNo,
-    record_type: data.recordType,
-    product_id: data.productId?.trim() || '',
-    material: data.material?.trim() || '',
-    title: data.title,
-    category: data.category?.trim() || (data.recordType === 'avl_qual' ? '二供认证' : '系统需求'),
-    spec_target: data.specTarget?.trim() || '',
-    design_ref: data.designRef?.trim() || '',
-    test_case_ref: data.testCaseRef?.trim() || '',
-    test_result: data.testResult ?? 'pending',
-    supplier_name: data.supplierName?.trim() || '',
-    mpn: data.mpn?.trim() || '',
-    status: initialStatus,
-    owner_name: data.ownerName?.trim() || actor.name,
-    created_by_user_id: actor.userId,
-    note: data.note?.trim() || '',
-    updated_at: new Date(nowMs),
+    const created = await model.create({
+      req_no: reqNo,
+      record_type: data.recordType,
+      product_id: data.productId?.trim() || '',
+      material: data.material?.trim() || '',
+      title: data.title,
+      category: data.category?.trim() || (data.recordType === 'avl_qual' ? '二供认证' : '系统需求'),
+      spec_target: data.specTarget?.trim() || '',
+      design_ref: data.designRef?.trim() || '',
+      test_case_ref: data.testCaseRef?.trim() || '',
+      test_result: data.testResult ?? 'pending',
+      supplier_name: data.supplierName?.trim() || '',
+      mpn: data.mpn?.trim() || '',
+      status: initialStatus,
+      owner_name: data.ownerName?.trim() || actor.name,
+      created_by_user_id: actor.userId,
+      note: data.note?.trim() || '',
+      updated_at: new Date(nowMs),
+    }, { transaction });
+
+    return mapRequirementRow(toPlain(created));
   });
-
-  return mapRequirementRow(toPlain(created));
 }
 
 export async function updateRequirement(
@@ -344,41 +354,51 @@ export async function updateRequirement(
     });
   }
   const data = parsed.data;
-  const model = db.getCollection('rd_plm_requirements')!.model;
-  const row = await model.findOne({ where: { req_no: data.reqNo } });
-  if (!row) {
-    throw new PlmServiceError('REQUIREMENT_NOT_FOUND', 404, `未找到记录：${data.reqNo}`);
-  }
-  const plain = toPlain(row);
-  if (
-    plain.record_type === 'avl_qual' &&
-    data.status !== undefined &&
-    (data.status.trim().toLowerCase() === 'approved' ||
-      data.status.trim().toLowerCase() === 'rejected')
-  ) {
-    throw new PlmServiceError(
-      'AVL_USE_APPROVE_ACTION',
-      409,
-      `二供 AVL 验证记录 ${data.reqNo} 不可通过普通更新设置为 ${data.status}，必须经由 plmAvlQualApprove 受控审批流`,
-    );
-  }
-  const updates = {
-    title: data.title ?? plain.title,
-    category: data.category ?? plain.category,
-    spec_target: data.specTarget ?? plain.spec_target,
-    design_ref: data.designRef ?? plain.design_ref,
-    test_case_ref: data.testCaseRef ?? plain.test_case_ref,
-    test_result: data.testResult ?? plain.test_result,
-    supplier_name: data.supplierName ?? plain.supplier_name,
-    mpn: data.mpn ?? plain.mpn,
-    status: data.status ?? plain.status,
-    owner_name: data.ownerName ?? plain.owner_name,
-    note: data.note ?? plain.note,
-    updated_at: new Date(nowMs),
-  };
+  return db.sequelize.transaction(async (transaction) => {
+    await lockRequirements(db, transaction);
+    const model = db.getCollection('rd_plm_requirements')!.model;
+    const row = await model.findOne({ where: { req_no: data.reqNo }, transaction });
+    if (!row) {
+      throw new PlmServiceError('REQUIREMENT_NOT_FOUND', 404, `未找到记录：${data.reqNo}`);
+    }
+    const plain = toPlain(row);
+    if (
+      plain.record_type === 'avl_qual' &&
+      data.status !== undefined &&
+      (data.status.trim().toLowerCase() === 'approved' ||
+        data.status.trim().toLowerCase() === 'rejected')
+    ) {
+      throw new PlmServiceError(
+        'AVL_USE_APPROVE_ACTION',
+        409,
+        `二供 AVL 验证记录 ${data.reqNo} 不可通过普通更新设置为 ${data.status}，必须经由 plmAvlQualApprove 受控审批流`,
+      );
+    }
+    const updates = {
+      title: data.title ?? plain.title,
+      category: data.category ?? plain.category,
+      spec_target: data.specTarget ?? plain.spec_target,
+      design_ref: data.designRef ?? plain.design_ref,
+      test_case_ref: data.testCaseRef ?? plain.test_case_ref,
+      test_result: data.testResult ?? plain.test_result,
+      supplier_name: data.supplierName ?? plain.supplier_name,
+      mpn: data.mpn ?? plain.mpn,
+      status: data.status ?? plain.status,
+      owner_name: data.ownerName ?? plain.owner_name,
+      note: data.note ?? plain.note,
+      updated_at: new Date(nowMs),
+    };
 
-  await model.update(updates, { where: { req_no: data.reqNo } });
-  return mapRequirementRow({ ...plain, ...updates });
+    const before = avlKey({ material: plain.material, supplier: plain.supplier_name, mpn: plain.mpn });
+    const after = avlKey({ material: plain.material, supplier: updates.supplier_name, mpn: updates.mpn });
+    if (plain.record_type === 'avl_qual' && isActiveAvlCandidate(updates.status)
+      && (before.supplier !== after.supplier || before.mpn !== after.mpn || !isActiveAvlCandidate(plain.status))) {
+      const prior = await findExistingAvlCandidate(db, after, transaction, data.reqNo);
+      if (prior) throw new PlmServiceError('DUPLICATE_AVL_CANDIDATE', 409, '已有相同的二供核验记录', { reqNo: prior });
+    }
+    await model.update(updates, { where: { req_no: data.reqNo }, transaction });
+    return mapRequirementRow({ ...plain, ...updates });
+  });
 }
 
 export async function approveAvlQualification(
@@ -397,6 +417,7 @@ export async function approveAvlQualification(
   const today = new Date(nowMs).toISOString().slice(0, 10);
 
   return db.sequelize.transaction(async (transaction: any) => {
+    await lockRequirements(db, transaction);
     const reqModel = db.getCollection('rd_plm_requirements')!.model;
     const partModel = db.getCollection('rd_plm_parts')!.model;
     const cadModel = db.getCollection('rd_plm_cad_files')!.model;
@@ -460,6 +481,7 @@ export async function approveAvlQualification(
       );
     }
 
+    await lockAvlGuardEvidence(db, transaction, true);
     let updatedPart: PlmPart | null = null;
     const partRow = await partModel.findOne({
       where: { sap_code: material },
@@ -471,9 +493,7 @@ export async function approveAvlQualification(
     let verifiedEcnNo: string | undefined;
     if (partRow) {
       const partPlain = toPlain(partRow);
-      if (partPlain.lifecycle === '已发布') {
-        verifiedEcnNo = await assertActiveEcnForMaterial(db, material, ecnNo, transaction);
-      }
+      verifiedEcnNo = await assertAvlApprovalAllowed(db, material, partPlain.lifecycle, ecnNo, transaction);
 
       const avl = parseJsonArray<PlmAvlSupplier>(partPlain.avl_json);
       const newEntry: PlmAvlSupplier = {
@@ -483,9 +503,11 @@ export async function approveAvlQualification(
         status: 'approved',
         note: note?.trim() || `由二供验证 ${reqNo} 批准入库`,
       };
-      const existingIdx = avl.findIndex(
-        (a) => a.vendor === supplierName && (a.mpn ?? '') === (mpn ?? ''),
-      );
+      const key = avlKey({ material, supplier: supplierName, mpn });
+      const existingIdx = avl.findIndex((entry) => {
+        const existing = avlKey({ material, supplier: entry.vendor, mpn: entry.mpn });
+        return existing.supplier === key.supplier && existing.mpn === key.mpn;
+      });
       if (existingIdx >= 0) {
         avl[existingIdx] = { ...avl[existingIdx], ...newEntry };
       } else {

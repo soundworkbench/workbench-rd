@@ -270,9 +270,10 @@ export class CadWorkspaceManager {
     options: { sapCode?: string; fileName?: string; fileCategory?: string; force?: boolean } = {},
   ): Promise<{ total: number; items: PullResultItem[] }> {
     const state = loadWorkspaceState(this.workspaceDir);
-    const vaultRes = await this.client.listVaultFiles({
+    const vaultRes = await this.client.listAllVaultFiles({
       sapCode: options.sapCode,
       fileCategory: options.fileCategory,
+      q: options.fileName,
     });
 
     // Keep latest revision per (sapCode, fileName) since listVaultFiles is ordered DESC
@@ -610,7 +611,7 @@ export class CadWorkspaceManager {
       // Best-effort remote preflight when plmParts metadata is unavailable; local lock check still enforced above.
     }
 
-    const vaultList = await this.client.listVaultFiles({ sapCode });
+    const vaultList = await this.client.listAllVaultFiles({ sapCode });
     const existingVaultFiles = vaultList.items ?? [];
 
     // 1. Upload native CAD file (idempotent SHA-256 check)

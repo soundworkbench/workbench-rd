@@ -1,6 +1,6 @@
 # Cadence OrCAD Capture CIS — 5 分钟直连 PLM 物料库配置指南
 
-本指南用于将硬件工程师本地的 **Cadence OrCAD Capture CIS（17.2 / 17.4 / 22.1 / 23.1）** 通过 PostgreSQL 只读 ODBC 视图 `public.v_plm_ecad_parts` 直连SoundWorkbench PLM（27,193+ SAP 物料主数据），实现原理图选型时实时可见 **SAP 料号（IPN）、生命周期状态、CBB/优选等级、AVL 厂商与 MPN**。
+本指南用于将硬件工程师本地的 **Cadence OrCAD Capture CIS（17.2 / 17.4 / 22.1 / 23.1）** 通过 PostgreSQL 只读 ODBC 视图 `public.v_plm_ecad_parts` 直连SoundWorkbench PLM（SAP 物料主数据），实现原理图选型时实时可见 **SAP 料号（IPN）、生命周期状态、CBB/优选等级、AVL 厂商与 MPN**。
 
 ---
 
@@ -26,7 +26,7 @@
    - **Password**: `<个人在本地填写，切勿写入任何代码仓或脚本>`
 4. 点击 **Datasource** 高级选项：
    - 勾选 **Read Only**
-   - 勾选 **Use Declare/Fetch**（确保 27,000+ 行分页流畅）
+   - 勾选 **Use Declare/Fetch**（确保分页流畅）
 5. 点击 **Test**，确认提示 `Connection successful` 后保存。
 
 ---

@@ -152,11 +152,80 @@ export class PlmClient {
   }
 
   async listVaultFiles(
-    filter: { sapCode?: string; fileCategory?: string; lifecycle?: string; q?: string } = {},
+    filter: {
+      sapCode?: string;
+      fileCategory?: string;
+      lifecycle?: string;
+      docMasterId?: string;
+      latestOnly?: boolean;
+      q?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
   ): Promise<PlmVaultFilesListResponse> {
     return this.requestJson<PlmVaultFilesListResponse>('GET', '/api/rdWorkbench:plmVaultFiles', {
-      query: filter,
+      query: {
+        ...filter,
+        latestOnly: filter.latestOnly ? '1' : undefined,
+      },
     });
+  }
+
+  /**
+   * Fetches all matching vault files across server-side pages (pageSize=200),
+   * preventing 50-row truncation during CAD pull and check-in SHA-256 deduplication.
+   */
+  async listAllVaultFiles(
+    filter: {
+      sapCode?: string;
+      fileCategory?: string;
+      lifecycle?: string;
+      docMasterId?: string;
+      latestOnly?: boolean;
+      q?: string;
+    } = {},
+    pageSize = 200,
+  ): Promise<PlmVaultFilesListResponse> {
+    const collected: PlmVaultFile[] = [];
+    const seenIds = new Set<string>();
+    let page = 1;
+    let total = 0;
+    let totalAll: number | undefined;
+    const maxPages = 500;
+
+    while (page <= maxPages) {
+      const res = await this.listVaultFiles({ ...filter, page, pageSize });
+      const batch = res.items ?? res.files ?? [];
+      if (typeof res.total === 'number') total = res.total;
+      if (typeof res.totalAll === 'number') totalAll = res.totalAll;
+
+      let added = 0;
+      for (const item of batch) {
+        const key = item.fileId || `${item.sapCode}:${item.fileName}:${item.version}`;
+        if (!seenIds.has(key)) {
+          seenIds.add(key);
+          collected.push(item);
+          added += 1;
+        }
+      }
+
+      if (batch.length === 0 || added === 0) break;
+      if (typeof res.totalPages === 'number' && page >= res.totalPages) break;
+      if (typeof res.total === 'number' && collected.length >= res.total) break;
+      const effectiveSize = typeof res.pageSize === 'number' && res.pageSize > 0 ? res.pageSize : pageSize;
+      if (typeof res.totalPages !== 'number' && batch.length < effectiveSize) break;
+      page += 1;
+    }
+
+    return {
+      total: Math.max(total, collected.length),
+      totalAll,
+      page: 1,
+      pageSize: collected.length || pageSize,
+      totalPages: 1,
+      items: collected,
+      files: collected,
+    };
   }
 
   async downloadVaultFile(

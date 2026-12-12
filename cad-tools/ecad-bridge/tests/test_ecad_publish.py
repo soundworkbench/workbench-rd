@@ -31,18 +31,18 @@ class MockPlmState:
     def __init__(self) -> None:
         self.expected_token = "test-ephemeral-token-001"
         self.parts: Dict[str, Dict[str, Any]] = {
-            "9004-RES-10K": {"sap": "9004-RES-10K", "name": "贴片电阻 10K 0402", "lifecycle": "已发布"},
-            "9004-CAP-100N": {"sap": "9004-CAP-100N", "name": "贴片电容 100nF 0402", "lifecycle": "已发布"},
-            "9004-MCU-STM32": {"sap": "9004-MCU-STM32", "name": "STM32H7 主控芯片", "lifecycle": "已发布"},
-            "9004-LDO-3V3": {"sap": "9004-LDO-3V3", "name": "低噪声 3.3V LDO", "lifecycle": "已发布"},
-            "9004-OLD-OBS": {"sap": "9004-OLD-OBS", "name": "已停产旧版运放", "lifecycle": "已停用"},
+            "ROH-RES-10K": {"sap": "ROH-RES-10K", "name": "贴片电阻 10K 0402", "lifecycle": "已发布"},
+            "ROH-CAP-100N": {"sap": "ROH-CAP-100N", "name": "贴片电容 100nF 0402", "lifecycle": "已发布"},
+            "ROH-MCU-STM32": {"sap": "ROH-MCU-STM32", "name": "STM32H7 主控芯片", "lifecycle": "已发布"},
+            "ROH-LDO-3V3": {"sap": "ROH-LDO-3V3", "name": "低噪声 3.3V LDO", "lifecycle": "已发布"},
+            "ROH-OLD-OBS": {"sap": "ROH-OLD-OBS", "name": "已停产旧版运放", "lifecycle": "已停用"},
         }
-        # Existing controlled EBOM for parent 101-PCBA-2730
+        # Existing controlled EBOM for parent 101-PCBA-X1
         self.current_ebom: Dict[str, Dict[str, float]] = {
-            "101-PCBA-2730": {
-                "9004-RES-10K": 2.0,
-                "9004-CAP-100N": 1.0,
-                "9004-LEGACY-LED": 1.0,
+            "101-PCBA-X1": {
+                "ROH-RES-10K": 2.0,
+                "ROH-CAP-100N": 1.0,
+                "ROH-LEGACY-LED": 1.0,
             }
         }
         self.vault_files: List[Dict[str, Any]] = []
@@ -80,10 +80,28 @@ def _make_handler(state: MockPlmState):
 
             if parsed.path == "/api/rdWorkbench:plmVaultFiles":
                 sap_filter = (qs.get("sapCode") or [""])[0]
-                items = [
+                page = max(1, int((qs.get("page") or ["1"])[0] or "1"))
+                req_page_size = int((qs.get("pageSize") or ["50"])[0] or "50")
+                page_size = min(50, max(1, req_page_size))
+                matched = [
                     f for f in state.vault_files if not sap_filter or f["sapCode"] == sap_filter
                 ]
-                self._send_json(200, {"total": len(items), "items": items})
+                total = len(matched)
+                total_pages = max(1, (total + page_size - 1) // page_size)
+                start = (page - 1) * page_size
+                page_items = matched[start : start + page_size]
+                self._send_json(
+                    200,
+                    {
+                        "total": total,
+                        "totalAll": len(state.vault_files),
+                        "page": page,
+                        "pageSize": page_size,
+                        "totalPages": total_pages,
+                        "items": page_items,
+                        "files": page_items,
+                    },
+                )
                 return
 
             if parsed.path == "/api/rdWorkbench:plmParts":
@@ -271,9 +289,9 @@ class EcadPublisherTestSuite(unittest.TestCase):
             "SoundWorkbench OrCAD Capture CIS Bill of Materials\n"
             "\n"
             "Reference,Qty,Part Number,MPN,Value,PCB Footprint,Description\n"
-            '"R1, R2",2,9004-RES-10K,RC0402FR-0710KL,10K,R0402,贴片电阻 10K\n'
-            '"C1, C2",2,9004-CAP-100N,GRM155R71C104KA88D,100nF,C0402,贴片电容 100nF\n'
-            "U1,1,9004-MCU-STM32,STM32H743VIT6,STM32H743,LQFP100,主控芯片\n",
+            '"R1, R2",2,ROH-RES-10K,RC0402FR-0710KL,10K,R0402,贴片电阻 10K\n'
+            '"C1, C2",2,ROH-CAP-100N,GRM155R71C104KA88D,100nF,C0402,贴片电容 100nF\n'
+            "U1,1,ROH-MCU-STM32,STM32H743VIT6,STM32H743,LQFP100,主控芯片\n",
             encoding="utf-8",
         )
         out_dir = self.work_dir / "out"
@@ -281,7 +299,7 @@ class EcadPublisherTestSuite(unittest.TestCase):
         args = pub.build_arg_parser().parse_args(
             [
                 "--sap-code",
-                "101-PCBA-2730",
+                "101-PCBA-X1",
                 "--tool",
                 "cadence",
                 "--version",
@@ -316,14 +334,14 @@ class EcadPublisherTestSuite(unittest.TestCase):
         rec = res["reconciliation"]
         self.assertEqual(rec["matchedCount"], 3)
         self.assertEqual(rec["unmatchedCount"], 0)
-        self.assertEqual(rec["addedCount"], 1)  # 9004-MCU-STM32 is added
-        self.assertEqual(rec["qtyChangedCount"], 1)  # 9004-CAP-100N 1 -> 2
-        self.assertEqual(len(rec["removedFromCurrentBom"]), 1)  # 9004-LEGACY-LED removed
+        self.assertEqual(rec["addedCount"], 1)  # ROH-MCU-STM32 is added
+        self.assertEqual(rec["qtyChangedCount"], 1)  # ROH-CAP-100N 1 -> 2
+        self.assertEqual(len(rec["removedFromCurrentBom"]), 1)  # ROH-LEGACY-LED removed
 
         # Verify deterministic ZIP + release-manifest.json contents
         zip_path = Path(res["package"]["zipPath"])
         self.assertTrue(zip_path.is_file())
-        self.assertEqual(zip_path.name, "101-PCBA-2730_B.2_cadence_20261209_mfg.zip")
+        self.assertEqual(zip_path.name, "101-PCBA-X1_B.2_cadence_20261209_mfg.zip")
         with zipfile.ZipFile(zip_path, "r") as zf:
             names = zf.namelist()
             self.assertIn("release-manifest.json", names)
@@ -334,7 +352,7 @@ class EcadPublisherTestSuite(unittest.TestCase):
             self.assertIn("gerber/main.TXT", names)
             manifest = json.loads(zf.read("release-manifest.json").decode("utf-8"))
             self.assertEqual(manifest["schema"], "soundworkbench.ecad.release_manifest.v1")
-            self.assertEqual(manifest["sapCode"], "101-PCBA-2730")
+            self.assertEqual(manifest["sapCode"], "101-PCBA-X1")
             self.assertEqual(len(manifest["files"]), 5)
             for mf in manifest["files"]:
                 self.assertEqual(mf["sha256"], hashlib.sha256(zf.read(mf["path"])).hexdigest())
@@ -355,8 +373,8 @@ class EcadPublisherTestSuite(unittest.TestCase):
         bom_path = self.work_dir / "altium_bom.csv"
         bom_path.write_text(
             "Designator,Quantity,SAP_Code,Supplier Part Number 1,Comment,Footprint,Fitted\n"
-            '"R1, R2",2,9004-RES-10K,RC0402FR-0710KL,10K,0402,Fitted\n'
-            "U2,1,9004-LDO-3V3,TPS7A2033,3.3V LDO,SOT23-5,Fitted\n"
+            '"R1, R2",2,ROH-RES-10K,RC0402FR-0710KL,10K,0402,Fitted\n'
+            "U2,1,ROH-LDO-3V3,TPS7A2033,3.3V LDO,SOT23-5,Fitted\n"
             "R99,1,,DNP-PART,DNP,0402,Not Fitted\n",
             encoding="utf-8-sig",
         )
@@ -365,7 +383,7 @@ class EcadPublisherTestSuite(unittest.TestCase):
 
         argv_common = [
             "--sap-code",
-            "101-PCBA-2730",
+            "101-PCBA-X1",
             "--tool",
             "altium",
             "--version",
@@ -411,15 +429,15 @@ class EcadPublisherTestSuite(unittest.TestCase):
         bom_path = self.work_dir / "bad_bom.csv"
         bom_path.write_text(
             "Designator,Quantity,IPN,Value,Footprint\n"
-            '"R1, R5",2,9004-RES-10K,10K,0402\n'
+            '"R1, R5",2,ROH-RES-10K,10K,0402\n'
             "U12,1,,LDO-MISSING,SOT23-5\n"
-            "R5,1,9004-RES-10K,10K,0402\n",
+            "R5,1,ROH-RES-10K,10K,0402\n",
             encoding="utf-8",
         )
         args = pub.build_arg_parser().parse_args(
             [
                 "--sap-code",
-                "101-PCBA-2730",
+                "101-PCBA-X1",
                 "--tool",
                 "altium",
                 "--bom",
@@ -452,15 +470,15 @@ class EcadPublisherTestSuite(unittest.TestCase):
         bom_path = self.work_dir / "deprecated_bom.csv"
         bom_path.write_text(
             "Reference,Quantity,Part Number,Value\n"
-            "R1,1,9004-RES-10K,10K\n"
-            "U99,1,9004-UNKNOWN-999,MysteryIC\n"
-            "C88,1,9004-OLD-OBS,OldOpAmp\n",
+            "R1,1,ROH-RES-10K,10K\n"
+            "U99,1,ROH-UNKNOWN-999,MysteryIC\n"
+            "C88,1,ROH-OLD-OBS,OldOpAmp\n",
             encoding="utf-8",
         )
         args = pub.build_arg_parser().parse_args(
             [
                 "--sap-code",
-                "101-PCBA-2730",
+                "101-PCBA-X1",
                 "--tool",
                 "cadence",
                 "--bom",
@@ -497,14 +515,14 @@ class EcadPublisherTestSuite(unittest.TestCase):
         bom_path = self.work_dir / "dryrun_bom.csv"
         bom_path.write_text(
             "Designator,Quantity,IPN,Value\n"
-            "R1,1,9004-RES-10K,10K\n",
+            "R1,1,ROH-RES-10K,10K\n",
             encoding="utf-8",
         )
         out_dir = self.work_dir / "dry_out"
         buf = io.StringIO()
         args = [
             "--sap-code",
-            "101-PCBA-2730",
+            "101-PCBA-X1",
             "--tool",
             "altium",
             "--version",
@@ -545,12 +563,12 @@ class EcadPublisherTestSuite(unittest.TestCase):
         from unittest import mock
 
         bom_path = self.work_dir / "valid_bom.csv"
-        bom_path.write_text("Designator,Quantity,IPN,Value\nR1,1,9004-RES-10K,10K\n", encoding="utf-8")
+        bom_path.write_text("Designator,Quantity,IPN,Value\nR1,1,ROH-RES-10K,10K\n", encoding="utf-8")
 
         args = pub.build_arg_parser().parse_args(
             [
                 "--sap-code",
-                "101-PCBA-2730",
+                "101-PCBA-X1",
                 "--tool",
                 "altium",
                 "--bom",
@@ -587,7 +605,7 @@ class EcadPublisherTestSuite(unittest.TestCase):
         (gerber_dir / "leak.GTL").symlink_to(outside_secret)
 
         bom_path = self.work_dir / "bom.csv"
-        bom_path.write_text("Designator,Quantity,IPN\nR1,1,9004-RES-10K\n", encoding="utf-8")
+        bom_path.write_text("Designator,Quantity,IPN\nR1,1,ROH-RES-10K\n", encoding="utf-8")
 
         with self.assertRaises(ValueError) as ctx:
             pub._collect_release_inputs(bom_path, gerber_dir, None, None)
@@ -595,7 +613,7 @@ class EcadPublisherTestSuite(unittest.TestCase):
 
     def test_p1_blocks_gerber_zip_drive_letter_traversal_and_zip_bomb(self) -> None:
         bom_path = self.work_dir / "bom.csv"
-        bom_path.write_text("Designator,Quantity,IPN\nR1,1,9004-RES-10K\n", encoding="utf-8")
+        bom_path.write_text("Designator,Quantity,IPN\nR1,1,ROH-RES-10K\n", encoding="utf-8")
 
         # 1. Windows drive-letter path inside ZIP
         drive_zip = self.work_dir / "drive.zip"
@@ -633,6 +651,27 @@ class EcadPublisherTestSuite(unittest.TestCase):
         self.assertGreaterEqual(
             sql_text.count("WHERE COALESCE(elem->>'status', 'approved') <> 'restricted'"), 2
         )
+
+    def test_p1_list_vault_files_paginates_beyond_50_rows_for_dedup(self) -> None:
+        # Seed 65 vault files for the same sapCode so the 65th file lives on page 2
+        for idx in range(1, 66):
+            self.state.vault_files.append(
+                {
+                    "fileId": f"VLT-ECAD-{idx:04d}",
+                    "sapCode": "101-PCBA-X1",
+                    "fileName": f"101-PCBA-X1_rev{idx:03d}.pdf",
+                    "fileCategory": "pdf_2d",
+                    "cadTool": "Cadence",
+                    "version": "A.1",
+                    "sha256": f"sha256-{idx:04d}",
+                    "lifecycle": "已发布",
+                }
+            )
+        client = pub.PlmHttpClient(self.base_url, self.state.expected_token)
+        res = client.list_vault_files("101-PCBA-X1")
+        self.assertEqual(res["total"], 65)
+        self.assertEqual(len(res["items"]), 65)
+        self.assertEqual(res["items"][-1]["fileId"], "VLT-ECAD-0065")
 
 
 if __name__ == "__main__":

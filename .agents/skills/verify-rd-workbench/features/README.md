@@ -41,7 +41,7 @@ Each feature file in this directory starts with a single H1 title and one summar
 - [01 · 研发项目（IPD 发布路线图与项目清单）](./01-rd-projects.md) covers `/rd-workbench/projects`, roadmap vs list tabs, level/line filters, and project detail drawer.
 - [02 · IPD 开发流程（泳道矩阵与阶段评审）](./02-ipd-flow.md) covers `/rd-workbench/flow`, project switcher, manual Meegle refresh, PDT role filter, L2/L3 toggle, and TR readiness card.
 - [03 · 规划中心三视图（细腰架构 / 产品树 / 技术树）](./03-planning-trees.md) covers `/rd-workbench/waist`, `/rd-workbench/ptree`, and `/rd-workbench/ttree` bidirectional highlighting, search, and detail drawer.
-- [04 · PLM 物料主数据与多级 EBOM](./04-plm-parts-bom.md) covers `/rd-workbench/plm` (`bom` tab): SAP BOM picker, 27k parts pagination/facets, redline filter, baseline freeze/diff, new part request, and CAD BOM import.
+- [04 · PLM 物料主数据与多级 EBOM](./04-plm-parts-bom.md) covers `/rd-workbench/plm` (`bom` tab): SAP BOM picker, parts pagination/facets, redline filter, baseline freeze/diff, new part request, and CAD BOM import.
 - [05 · PLM 受控电子仓、外发包与 3D 看图](./05-plm-vault-3d.md) covers `/rd-workbench/plm` (`cad` tab): immutable vault version history, CAD checkout locks, release packages with PDF watermark, CAD bridge, and in-browser 3D STEP viewer with markups.
 - [06 · PLM 工程变更、质量合规与 SAP 边界](./06-plm-change-quality.md) covers `/rd-workbench/plm` (`ecn`, `quality`, `sap` tabs): ECN/ECR workflows, DVT quality & CAPA, RTM, compliance certs & AVL, and SAP dry-run precheck.
 - [07 · 研发工作台 2.0（NocoBase 原生混合页面）](./07-native-workbench-2.md) covers `/admin` sidebar group `研发工作台 2.0（原生混合）`, 7 native hybrid pages (Table / Kanban / Calendar / Gantt / ECharts + custom React blocks), SoundWorkbench 2.0 themes, and `nocobase-scripts` schema verification.

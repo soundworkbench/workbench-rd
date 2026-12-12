@@ -13,6 +13,10 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: 'bash --noprofile --norc -c "bash $GITHUB_WORKSPACE/scripts/checked-run.sh {0}"'
+
 jobs:
   guardrails:
     name: Repository Guardrails
@@ -22,12 +26,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Check new objects and synthetic log redaction cases
+        run: |
+          python3 scripts/public-check.py --history e50a8e184a7baac3495c2cc9e433cf4c1c32f2ef
+          python3 scripts/hygiene-test.py
 
       - name: Run repository guardrails
         env:
@@ -48,6 +58,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+        with:
+          persist-credentials: false
+
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -55,16 +68,22 @@ jobs:
           cache: npm
           cache-dependency-path: nocobase-plugins/plugin-rd-workbench/package-lock.json
 
+      - name: Install embedded PostgreSQL for integration tests
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Install dependencies
         working-directory: nocobase-plugins/plugin-rd-workbench
         run: npm ci --no-audit --no-fund --legacy-peer-deps
 
-      - name: Typecheck, build and test
+      - name: Exercise repository rules with generated examples
+        run: npm run test:guardrails
+
+      - name: Typecheck, rebuild and test default plugin, module entries and integrated AMD and CJS bundles
         working-directory: nocobase-plugins/plugin-rd-workbench
         run: |
           npm run typecheck
           npm run build
-          npm test
+          npm test -- --maxWorkers=2
 
   plugin-auth-oidc:
     name: Plugin — auth-oidc
@@ -73,6 +92,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -93,7 +115,7 @@ jobs:
         run: |
           npm run typecheck
           npm run build
-          npm test
+          npm test -- --maxWorkers=2
 
   nocobase-scripts:
     name: Bootstrap Scripts — nocobase-scripts
@@ -102,6 +124,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -118,7 +143,7 @@ jobs:
         working-directory: nocobase-scripts
         run: |
           npm run typecheck
-          npm test
+          npm test -- --maxWorkers=2
 
   cad-tools-ts:
     name: CAD Tools — TypeScript Agent
@@ -127,6 +152,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -147,7 +175,8 @@ jobs:
               npm --prefix "$dir" install --no-audit --no-fund --legacy-peer-deps
             fi
             npm --prefix "$dir" run typecheck
-            npm --prefix "$dir" test
+            npm --prefix "$dir" run build
+            npm --prefix "$dir" test -- --maxWorkers=2
           done
           if [ "$found" -eq 0 ]; then
             echo "No TypeScript packages found under cad-tools/"
@@ -161,6 +190,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+        with:
+          persist-credentials: false
 
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
@@ -178,6 +210,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+        with:
+          persist-credentials: false
+
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -185,6 +220,7 @@ jobs:
 
       - name: Run STEP benchmark smoke check
         run: |
+          node nocobase-plugins/plugin-rd-workbench/scripts/fixtures.mjs
           if [ -f scripts/bench/step-bench.mjs ]; then
             node scripts/bench/step-bench.mjs --smoke
           else

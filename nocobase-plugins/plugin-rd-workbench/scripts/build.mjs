@@ -1,6 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { rmSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import './fixtures.mjs';
 import * as esbuild from 'esbuild';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -11,7 +12,6 @@ const DIST_DIR = path.join(PLUGIN_ROOT, 'dist');
 const DIST_SERVER_DIR = path.join(DIST_DIR, 'server');
 const DIST_SERVER_DATA_DIR = path.join(DIST_SERVER_DIR, 'data');
 const DIST_CLIENT_DIR = path.join(DIST_DIR, 'client');
-const DIST_CLIENT_ASSETS_DIR = path.join(DIST_CLIENT_DIR, 'assets');
 
 const PLUGIN_NAME = '@soundworkbench/plugin-rd-workbench';
 const SCOPE_CLASS = '.cry-rd-root';
@@ -207,15 +207,24 @@ function generateScopedCssModule() {
   console.log(`[build] Generated scoped CSS (${(scopedCss.length / 1024).toFixed(1)} KB)`);
 }
 
+const libraries = new Set();
+function collect(meta) {
+  for (const input of Object.keys(meta.inputs)) {
+    const name = input.match(/(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
+    if (name) libraries.add(name);
+  }
+}
+
 // ==================== Server CJS Build ====================
 
 async function buildServer() {
   mkdirSync(DIST_SERVER_DATA_DIR, { recursive: true });
 
-  await esbuild.build({
+  const server = await esbuild.build({
     entryPoints: [path.join(PLUGIN_ROOT, 'src/server/index.ts')],
     outfile: path.join(DIST_SERVER_DIR, 'index.js'),
     bundle: true,
+    metafile: true,
     platform: 'node',
     target: 'node20',
     format: 'cjs',
@@ -229,6 +238,7 @@ async function buildServer() {
     ],
   });
 
+  collect(server.metafile);
   // Copy bundled seed data JSONs from src/server/data/ into dist/server/data/
   for (const dataFile of ['dev-meegle-snapshot.json', 'dev-planning.json', 'dev-plm.json']) {
     copyFileSync(
@@ -257,18 +267,7 @@ async function buildServer() {
 
 async function buildClient() {
   mkdirSync(DIST_CLIENT_DIR, { recursive: true });
-  mkdirSync(DIST_CLIENT_ASSETS_DIR, { recursive: true });
-
-  // Self-host occt-import-js JS + WASM (zero external CDN requests, lazy-loaded on 3D file open)
-  const occtDistDir = path.join(PLUGIN_ROOT, 'node_modules/occt-import-js/dist');
-  for (const assetFile of ['occt-import-js.js', 'occt-import-js.wasm']) {
-    copyFileSync(
-      path.join(occtDistDir, assetFile),
-      path.join(DIST_CLIENT_ASSETS_DIR, assetFile),
-    );
-  }
-  console.log('[build] Copied self-hosted occt-import-js.js + .wasm into dist/client/assets/');
-
+  // Native CAD loaders must be supplied separately by an approved host.
   const externalList = [
     'react',
     'react-dom',
@@ -282,6 +281,7 @@ async function buildClient() {
   const result = await esbuild.build({
     entryPoints: [path.join(PLUGIN_ROOT, 'src/client/index.tsx')],
     bundle: true,
+    metafile: true,
     write: false,
     platform: 'browser',
     target: 'es2020',
@@ -298,6 +298,7 @@ async function buildClient() {
 
   const cjsCode = result.outputFiles[0].text;
 
+  collect(result.metafile);
   // Verify no accidental react/jsx-runtime or unmapped external require()
   const reqMatches = Array.from(cjsCode.matchAll(/require\((["'])([^"']+)\1\)/g)).map((m) => m[2]);
   const uniqueReqs = Array.from(new Set(reqMatches));
@@ -351,9 +352,12 @@ function writeExternalVersion() {
 }
 
 async function main() {
+  rmSync(DIST_DIR, { recursive: true, force: true });
   generateScopedCssModule();
   await buildServer();
   await buildClient();
+  const { includeNotices } = await import('./notices.mjs');
+  includeNotices(PLUGIN_ROOT, libraries);
   writeExternalVersion();
 }
 

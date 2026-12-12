@@ -19,7 +19,7 @@ const SAMPLE_CAD_CSV = `sapCode,name,qty,unit,designator
 DEMO-X1-011,主机前壳组件,1,EA,MECH-1
 301-8800-002,8层主控 PCBA,1,EA,U1
 401-9920-001,1/2英寸测试传声器,1,EA,MIC1
-9004-NEW-001,新增导热硅胶垫 2mm,2,EA,PAD1`;
+ROH-NEW-001,新增导热硅胶垫 2mm,2,EA,PAD1`;
 
 function renderImportBadge(diff: PlmCadBomImportAnalyzedRow['bomDiff']) {
   if (diff === 'unmatched_sap') {
@@ -128,7 +128,7 @@ export function PlmCadImportDrawer({
               className="plm-input"
               type="text"
               required
-              placeholder={defaultParentName || 'DemoDevice-X1 / 9001...'}
+              placeholder={defaultParentName || 'DemoDevice-X1 / FERT...'}
               value={parentMaterial}
               onChange={(e) => setParentMaterial(e.target.value)}
             />
@@ -174,7 +174,7 @@ export function PlmCadImportDrawer({
             disabled={analyzing}
             data-plm-run-cad-import="true"
           >
-            {analyzing ? '比对 27k SAP 主数据中…' : '自动校对 SAP 与当前 EBOM 差异'}
+            {analyzing ? '比对 SAP 主数据中…' : '自动校对 SAP 与当前 EBOM 差异'}
           </button>
         </div>
       </form>

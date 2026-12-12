@@ -130,7 +130,7 @@ export async function createEcr(
             material: bomRef.productId,
             name: bomRef.productName,
             sourceSap: sap,
-            productType: '9001',
+            productType: 'FERT',
           });
         }
       }

@@ -607,7 +607,7 @@ interface NativeGanttBlockOptions {
 
 /**
  * Builds a NocoBase 2.2.57 native GanttBlockProvider (`@nocobase/plugin-gantt`) block
- * so Jason can compare native NocoBase Gantt side-by-side against our custom `RdRoadmapBlock`.
+ * so users can compare native NocoBase Gantt side-by-side against our custom `RdRoadmapBlock`.
  */
 function buildNativeGanttBlockRow(opts: NativeGanttBlockOptions): NocoBaseUiSchemaNode {
   assertCollectionField(opts.collection, opts.titleField);
@@ -1018,7 +1018,7 @@ export const WORKBENCH_V2_PAGES: readonly WorkbenchPageDefinition[] = [
     menuSchemaUid: `${WORKBENCH_V2_UID_PREFIX}-plm-bom-menu`,
     title: 'PLM 物料与 BOM',
     icon: 'DatabaseOutlined',
-    description: '多级 EBOM / 红线对比定制视图 + 2.7 万条 SAP 物料原生主数据表',
+    description: '多级 EBOM / 红线对比定制视图 + SAP 物料原生主数据表',
     enableTabs: true,
     tabs: [
       {
@@ -1037,13 +1037,13 @@ export const WORKBENCH_V2_PAGES: readonly WorkbenchPageDefinition[] = [
       {
         key: 'rd-v2-plm-bom-parts',
         schemaUid: `${WORKBENCH_V2_UID_PREFIX}-plm-bom-tab-parts`,
-        title: '2.7 万物料主数据表',
+        title: '物料主数据表',
         icon: 'TableOutlined',
         rows: [
           buildNativeTableBlockRow({
             uidBase: `${WORKBENCH_V2_UID_PREFIX}-plm-parts-table-blk`,
             collection: 'rd_plm_parts',
-            title: 'PLM 物料主数据（支持 9001/9006/9003/9004 筛选与导出）',
+            title: 'PLM 物料主数据（支持 FERT/HALB/HAWA/ROH 筛选与导出）',
             columns: [
               'sap_code',
               'name',

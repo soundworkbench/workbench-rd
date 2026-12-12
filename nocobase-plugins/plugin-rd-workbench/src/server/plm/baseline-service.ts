@@ -37,7 +37,7 @@ function mapBaselineRow(raw: Record<string, any>): PlmBomBaseline {
 
 export async function listBomBaselines(
   db: Database,
-  filter: { productId?: string; material?: string; stageTag?: string } = {},
+  filter: { productId?: string; material?: string; stageTag?: string; plant?: string; bomKey?: string } = {},
 ): Promise<PlmBaselinesListResponse> {
   const productId = (filter.productId ?? '').trim().toLowerCase();
   const material = (filter.material ?? '').trim().toLowerCase();
@@ -51,6 +51,8 @@ export async function listBomBaselines(
       if (productId && b.productId.toLowerCase() !== productId && b.material.toLowerCase() !== productId) {
         return false;
       }
+      if (filter.plant !== undefined && b.plant !== filter.plant) return false;
+      if (filter.bomKey !== undefined && b.bomKey !== filter.bomKey) return false;
       if (material && b.material.toLowerCase() !== material) return false;
       if (stageTag && stageTag !== 'ALL' && b.stageTag !== stageTag) return false;
       return true;
@@ -118,6 +120,84 @@ export async function freezeBomBaseline(
   return mapBaselineRow(toPlain(created));
 }
 
+type SnapshotRow = PlmBomBaselineSnapshotRow;
+type SnapshotChildren = Map<SnapshotRow | null, SnapshotRow[]>;
+
+function snapshotStructure(rows: SnapshotRow[]) {
+  const children: SnapshotChildren = new Map();
+  const paths = new Map<SnapshotRow, string[]>();
+  const ancestors: SnapshotRow[] = [];
+  for (const row of rows) {
+    while (ancestors.length && ancestors[ancestors.length - 1]!.lvl >= row.lvl) ancestors.pop();
+    const parent = ancestors[ancestors.length - 1] ?? null;
+    const siblings = children.get(parent) ?? [];
+    siblings.push(row);
+    children.set(parent, siblings);
+    paths.set(row, ancestors.map((entry) => entry.itemNo ? `${entry.sap} / ${entry.itemNo}` : entry.sap));
+    ancestors.push(row);
+  }
+  return { children, paths };
+}
+
+function snapshotGroup(row: SnapshotRow) {
+  return JSON.stringify([row.parentSap ?? null, row.sap]);
+}
+
+function indexSiblings(rows: SnapshotRow[]) {
+  const occurrences = new Map<string, number>();
+  const indexed = new Map<string, SnapshotRow>();
+  for (const row of rows) {
+    const identity = JSON.stringify([snapshotGroup(row), row.itemNo?.trim() || null]);
+    const occurrence = (occurrences.get(identity) ?? 0) + 1;
+    occurrences.set(identity, occurrence);
+    indexed.set(JSON.stringify([identity, occurrence]), row);
+  }
+  return indexed;
+}
+
+function matchSnapshots(from: SnapshotChildren, to: SnapshotChildren) {
+  const matches = new Map<SnapshotRow, SnapshotRow>();
+  function visit(fromParent: SnapshotRow | null, toParent: SnapshotRow | null) {
+    const fromSiblings = indexSiblings(from.get(fromParent) ?? []);
+    const toSiblings = indexSiblings(to.get(toParent) ?? []);
+    const unmatched = new Map<string, SnapshotRow[]>();
+    for (const [key, row] of fromSiblings) {
+      if (toSiblings.has(key)) continue;
+      const group = snapshotGroup(row);
+      const siblings = unmatched.get(group) ?? [];
+      siblings.push(row);
+      unmatched.set(group, siblings);
+    }
+    for (const [key, row] of toSiblings) {
+      let matching = fromSiblings.get(key);
+      // A legacy row without a line number can match the next unpaired sibling.
+      if (!matching) {
+        const candidates = unmatched.get(snapshotGroup(row)) ?? [];
+        const index = candidates.findIndex((other) => !row.itemNo?.trim() || !other.itemNo?.trim());
+        if (index >= 0) [matching] = candidates.splice(index, 1);
+      }
+      if (matching) {
+        matches.set(row, matching);
+        visit(matching, row);
+      }
+    }
+  }
+  visit(null, null);
+  return matches;
+}
+
+function ensureSameBaselineScope(
+  from: PlmBomBaseline,
+  to: Pick<PlmBomBaseline, 'productId' | 'material' | 'plant' | 'bomKey'>,
+) {
+  const sameProduct = from.productId && to.productId
+    ? from.productId === to.productId
+    : from.material === to.material;
+  if (!sameProduct || from.plant !== to.plant || from.bomKey !== to.bomKey) {
+    throw new PlmServiceError('BASELINE_SCOPE_MISMATCH', 400, '请选择同一产品、工厂和 BOM 的版本');
+  }
+}
+
 export async function diffBomBaselines(
   db: Database,
   fromBaselineNo: string,
@@ -144,6 +224,12 @@ export async function diffBomBaselines(
       bomKey: fromBase.bomKey || undefined,
       plant: fromBase.plant || undefined,
     });
+    ensureSameBaselineScope(fromBase, {
+      productId: live.bom.id,
+      material: live.bom.material || live.rows[0]?.sap || live.bom.id,
+      plant: live.bom.plant ?? '',
+      bomKey: live.bom.bomKey ?? '',
+    });
     toSnapshot = live.rows.map((r) => ({
       lvl: r.lvl,
       sap: r.sap,
@@ -169,6 +255,7 @@ export async function diffBomBaselines(
       throw new PlmServiceError('BASELINE_NOT_FOUND', 404, `未找到对比目标基线：${toNo}`);
     }
     const toBase = mapBaselineRow(toPlain(toRow));
+    ensureSameBaselineScope(fromBase, toBase);
     toSnapshot = toBase.snapshot;
     toMeta = {
       baselineNo: toBase.baselineNo,
@@ -180,15 +267,10 @@ export async function diffBomBaselines(
     };
   }
 
-  const rowKey = (r: PlmBomBaselineSnapshotRow) => `${r.parentSap ?? 'ROOT'}::${r.sap}`;
-  const fromMap = new Map<string, PlmBomBaselineSnapshotRow>();
-  for (const r of fromBase.snapshot) {
-    fromMap.set(rowKey(r), r);
-  }
-  const toMap = new Map<string, PlmBomBaselineSnapshotRow>();
-  for (const r of toSnapshot) {
-    toMap.set(rowKey(r), r);
-  }
+  const fromTree = snapshotStructure(fromBase.snapshot);
+  const toTree = snapshotStructure(toSnapshot);
+  const matches = matchSnapshots(fromTree.children, toTree.children);
+  const matchedFrom = new Set(matches.values());
 
   const diffRows: PlmBaselineDiffRow[] = [];
   let added = 0;
@@ -198,14 +280,16 @@ export async function diffBomBaselines(
   let same = 0;
 
   // Preserve order of `toSnapshot` first, then append removed items from `fromBase`
-  for (const [key, toR] of toMap.entries()) {
-    const fromR = fromMap.get(key);
+  for (const toR of toSnapshot) {
+    const fromR = matches.get(toR);
     if (!fromR) {
       added++;
       diffRows.push({
         sap: toR.sap,
         name: toR.name,
         parentSap: toR.parentSap,
+        parentPath: toTree.paths.get(toR),
+        itemNo: toR.itemNo,
         lvl: toR.lvl,
         unit: toR.unit,
         status: 'added',
@@ -222,6 +306,8 @@ export async function diffBomBaselines(
         sap: toR.sap,
         name: toR.name,
         parentSap: toR.parentSap,
+        parentPath: toTree.paths.get(toR),
+        itemNo: toR.itemNo ?? fromR.itemNo,
         lvl: toR.lvl,
         unit: toR.unit,
         status: 'qty_changed',
@@ -237,6 +323,8 @@ export async function diffBomBaselines(
         sap: toR.sap,
         name: toR.name,
         parentSap: toR.parentSap,
+        parentPath: toTree.paths.get(toR),
+        itemNo: toR.itemNo ?? fromR.itemNo,
         lvl: toR.lvl,
         unit: toR.unit,
         status: 'rev_changed',
@@ -252,6 +340,8 @@ export async function diffBomBaselines(
         sap: toR.sap,
         name: toR.name,
         parentSap: toR.parentSap,
+        parentPath: toTree.paths.get(toR),
+        itemNo: toR.itemNo ?? fromR.itemNo,
         lvl: toR.lvl,
         unit: toR.unit,
         status: 'same',
@@ -264,14 +354,16 @@ export async function diffBomBaselines(
     }
   }
 
-  for (const [key, fromR] of fromMap.entries()) {
-    if (!toMap.has(key)) {
+  for (const fromR of fromBase.snapshot) {
+    if (!matchedFrom.has(fromR)) {
       removed++;
       const status: PlmBaselineDiffStatus = 'removed';
       diffRows.push({
         sap: fromR.sap,
         name: fromR.name,
         parentSap: fromR.parentSap,
+        parentPath: fromTree.paths.get(fromR),
+        itemNo: fromR.itemNo,
         lvl: fromR.lvl,
         unit: fromR.unit,
         status,
@@ -305,4 +397,3 @@ export async function diffBomBaselines(
     rows: diffRows,
   };
 }
-

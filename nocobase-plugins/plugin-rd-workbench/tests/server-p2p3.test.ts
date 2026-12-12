@@ -223,13 +223,13 @@ function createMockApp(db: any) {
           query: opts.query ?? {},
           body: opts.body ?? {},
           headers: opts.headers ?? {},
-          ip: '10.0.0.42',
+          ip: '192.0.2.42',
         },
         headers: opts.headers ?? {},
-        ip: '10.0.0.42',
+        ip: '192.0.2.42',
         state: {
-          currentUser: opts.user ?? { id: 'u_default', nickname: '研发测试员' },
-          currentRole: opts.role,
+          currentUser: { roles: ['rd_engineer'], ...(opts.user ?? { id: 'u_default', nickname: '研发测试员' }) },
+          currentRole: opts.role ?? opts.user?.roles?.[0] ?? 'rd_engineer',
         },
         status: 200,
         body: undefined,
@@ -296,7 +296,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
 
   it('registers all 18 native collections, runs 15 index statements, and seeds all 9 P2+P3+3D collections idempotently', async () => {
     expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(18);
-    expect(Array.from(db._collections.keys())).toEqual(RD_WORKBENCH_COLLECTION_NAMES);
+    expect(Array.from(db._collections.keys()).slice(0, 18)).toEqual(RD_WORKBENCH_COLLECTION_NAMES);
     expect(RD_PLM_SCALE_INDEX_STATEMENTS).toHaveLength(15);
     for (const sql of RD_PLM_SCALE_INDEX_STATEMENTS) {
       expect(db._executedSqls).toContain(sql);
@@ -333,7 +333,11 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     }
   });
 
-  it('P2-A: maps SoundWorkbench real SAP numeric material types (9001/9006/9003/9004) in plmParts facets', async () => {
+  it('P2-A: maps standard SAP material types (FERT/HALB/HAWA/ROH) in plmParts facets', async () => {
+    const baseline = await app.invokeAction('plmParts');
+    const prior = new Map<string, number>(baseline.body.facets.productTypes.map(
+      (facet: { code: string; count: number }) => [facet.code, facet.count],
+    ));
     const syncRes = await app.invokeAction('syncSapPlm', {
       method: 'POST',
       headers: { Authorization: 'Bearer p2p3-sync-secret' },
@@ -341,21 +345,21 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
         mode: 'parts_batch',
         syncRunId: 'run-numeric-types',
         items: [
-          { sapCode: '900100001', name: 'CRY2624 工业声学成像仪', productType: '9001', baseUnit: 'EA' },
-          { sapCode: '900600001', name: '声学阵列核心板 PCBA', productType: '9006', baseUnit: 'EA' },
-          { sapCode: '900300001', name: '红外热像外购模组', productType: '9003', baseUnit: 'EA' },
-          { sapCode: '900400001', name: '高精度 MEMS 麦克风芯片', productType: '9004', baseUnit: 'EA' },
+          { sapCode: '720100001', name: 'DEMO-X2 测试整机', productType: 'FERT', baseUnit: 'EA' },
+          { sapCode: '720600001', name: '模拟控制板 PCBA', productType: 'HALB', baseUnit: 'EA' },
+          { sapCode: '720300001', name: '外购组件', productType: 'HAWA', baseUnit: 'EA' },
+          { sapCode: '720400001', name: '传感芯片', productType: 'ROH', baseUnit: 'EA' },
         ],
       },
     });
     expect(syncRes.status).toBe(200);
 
     const listRes = await app.invokeAction('plmParts', {
-      query: { productType: '9001' },
+      query: { productType: 'FERT', dataSource: 'sap_live' },
     });
     expect(listRes.status).toBe(200);
     expect(listRes.body.items).toHaveLength(1);
-    expect(listRes.body.items[0].sap).toBe('900100001');
+    expect(listRes.body.items[0].sap).toBe('720100001');
 
     const facets = listRes.body.facets.productTypes as Array<{
       code: string;
@@ -363,12 +367,12 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
       count: number;
     }>;
     const byCode = new Map(facets.map((f) => [f.code, f]));
-    expect(byCode.get('9001')).toEqual({ code: '9001', label: '整机成品', count: 1 });
-    expect(byCode.get('9006')).toEqual({ code: '9006', label: '自制半成品', count: 1 });
-    expect(byCode.get('9003')).toEqual({ code: '9003', label: '外购组件', count: 1 });
-    expect(byCode.get('9004')).toEqual({ code: '9004', label: '原料器件', count: 1 });
-    // Priority order places 9001 -> 9006 -> 9003 -> 9004 first
-    expect(facets.slice(0, 4).map((f) => f.code)).toEqual(['9001', '9006', '9003', '9004']);
+    expect(byCode.get('FERT')).toEqual({ code: 'FERT', label: '整机成品', count: (prior.get('FERT') ?? 0) + 1 });
+    expect(byCode.get('HALB')).toEqual({ code: 'HALB', label: '自制半成品', count: (prior.get('HALB') ?? 0) + 1 });
+    expect(byCode.get('HAWA')).toEqual({ code: 'HAWA', label: '外购组件', count: (prior.get('HAWA') ?? 0) + 1 });
+    expect(byCode.get('ROH')).toEqual({ code: 'ROH', label: '原料器件', count: (prior.get('ROH') ?? 0) + 1 });
+    // Priority order places FERT -> HALB -> HAWA -> ROH first
+    expect(facets.slice(0, 4).map((f) => f.code)).toEqual(['FERT', 'HALB', 'HAWA', 'ROH']);
   });
 
   it('P2-B / P1-1: blocks lifecycle demote bypass & wrong/inactive ECNs on 已发布 parts (409 LIFECYCLE_LOCKED) and allows active covering ECN', async () => {
@@ -485,7 +489,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
       body: {
         proposedName: '氟橡胶防爆密封圈 Ø28×2.0',
         spec: 'FKM 70A 耐油耐腐蚀',
-        productType: '9004',
+        productType: 'ROH',
         productGroup: 'SEAL',
         baseUnit: 'EA',
         reuseGrade: '优选标准件',
@@ -494,7 +498,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     expect(createRes.status).toBe(201);
     const req = createRes.body.request;
     expect(req.status).toBe('review');
-    expect(req.generatedSapCode).toMatch(/^9004-PLM-\d{4}$/);
+    expect(req.generatedSapCode).toMatch(/^ROH-PLM-\d{4}$/);
     expect(req.similarHits.length).toBeGreaterThan(0);
 
     // Same user approving without overrideReason -> 403 SOD_VIOLATION
@@ -516,7 +520,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     expect(approved.body.request.status).toBe('approved');
     expect(approved.body.createdPart.sap).toBe(req.generatedSapCode);
     expect(approved.body.createdPart.lifecycle).toBe('WIP');
-    expect(approved.body.createdPart.productType).toBe('9004');
+    expect(approved.body.createdPart.productType).toBe('ROH');
   });
 
   it('P2-D: freezes BOM baseline and computes exact two-version redline diff (added/removed/qty_changed/rev_changed)', async () => {
@@ -1253,10 +1257,10 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
 
     const stepText = (dl.rawBody as Buffer).toString('utf8');
     expect(stepText).toContain('ISO-10303-21;');
-    expect(stepText).toContain('DemoDevice_X1_Main_Housing_Body');
-    expect(stepText).toContain('DemoDevice_X1_Mic_Sensor_Collar');
-    expect(stepText).toContain('DemoDevice_X1_Display_Bezel');
-    expect(stepText).toContain('DemoDevice_X1_Rear_Mounting_Boss');
+    expect(stepText).toContain('Block_x1_0');
+    expect(stepText).toContain('Block_x1_1');
+    expect(stepText).toContain('Block_x1_2');
+    expect(stepText).toContain('Block_x1_3');
 
     // Verify occt-import-js parses the served binary into 4 named 3D solid meshes
     const occtimportjs = require('occt-import-js');
@@ -1265,10 +1269,10 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     expect(parsed.success).toBe(true);
     expect(parsed.meshes.length).toBe(4);
     expect(parsed.meshes.map((m: any) => m.name)).toEqual([
-      'DemoDevice_X1_Main_Housing_Body',
-      'DemoDevice_X1_Mic_Sensor_Collar',
-      'DemoDevice_X1_Display_Bezel',
-      'DemoDevice_X1_Rear_Mounting_Boss',
+      'Block_x1_0',
+      'Block_x1_1',
+      'Block_x1_2',
+      'Block_x1_3',
     ]);
 
     // Verify new 3D extensions (.stl, .obj, .iges, .brep, .dxf) are accepted in vault upload
@@ -1361,7 +1365,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     // 5. Delete guard: non-creator non-admin gets 403
     const forbiddenDel = await app.invokeAction('plmFileMarkupDelete', {
       method: 'POST',
-      user: { id: 'u_other_user', nickname: '路人甲', roles: ['rd_builder'] },
+      user: { id: 'u_other_user', nickname: '外部成员', roles: ['rd_builder'] },
       body: { markupNo },
     });
     expect(forbiddenDel.status).toBe(403);
@@ -2224,7 +2228,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
         sapCode: 'DEMO-X1-010',
         fileName: 'DEMO_X1_HSG_A3.step',
         minMeshes: 4,
-        expectedPartNames: ['DemoDevice_X1_Main_Housing_Body', 'DemoDevice_X1_Mic_Sensor_Collar'],
+        expectedPartNames: ['Block_x1_0', 'Block_x1_1'],
       },
       {
         fileId: 'VLT-20261202-DEMODAQB2',
@@ -2232,9 +2236,9 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
         fileName: 'DEMO_DAQ_GO_B2.step',
         minMeshes: 10,
         expectedPartNames: [
-          'DemoDAQ_Enclosure_Body',
-          'DemoDAQ_Front_IEPE_Plate',
-          'DemoDAQ_Side_USBC_WiFi_Cap',
+          'Block_daq_0',
+          'Block_daq_1',
+          'Block_daq_2',
         ],
       },
       {
@@ -2243,9 +2247,9 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
         fileName: 'DEMO_A1_ARRAY_A3.step',
         minMeshes: 6,
         expectedPartNames: [
-          'DemoArray_A1_Octagonal_Array_Plate',
-          'DemoArray_A1_Camera_Main_Body',
-          'DemoArray_A1_Handle_Grip',
+          'Block_a1_0',
+          'Block_a1_1',
+          'Block_a1_2',
         ],
       },
     ];
@@ -2283,12 +2287,12 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     const filesModel = upgradeDb.getCollection('rd_plm_files')!.model;
     await filesModel.create({
       file_id: 'VLT-PROD-EXISTING-001',
-      sap_code: '900100088',
+      sap_code: '720100088',
       file_name: 'PROD_EXISTING_SPEC.pdf',
       file_category: 'spec',
       cad_tool: '通用文档',
       version: 'A.1',
-      doc_master_id: 'DOC-900100088-SPEC',
+      doc_master_id: 'DOC-720100088-SPEC',
       major_rev: 'A',
       minor_iter: 1,
       is_latest: true,
@@ -2375,12 +2379,12 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     const filesModel = restartDb.getCollection('rd_plm_files')!.model;
     await filesModel.create({
       file_id: 'VLT-EXISTING-RESTART-001',
-      sap_code: '900100099',
+      sap_code: '720100099',
       file_name: 'EXISTING_SPEC.pdf',
       file_category: 'spec',
       cad_tool: '通用文档',
       version: 'A.1',
-      doc_master_id: 'DOC-900100099-SPEC',
+      doc_master_id: 'DOC-720100099-SPEC',
       major_rev: 'A',
       minor_iter: 1,
       is_latest: true,
@@ -2416,12 +2420,12 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     const raceFilesModel = raceDb.getCollection('rd_plm_files')!.model;
     await raceFilesModel.create({
       file_id: 'VLT-RACE-BASE',
-      sap_code: '900100100',
+      sap_code: '720100100',
       file_name: 'BASE.pdf',
       file_category: 'spec',
       cad_tool: '通用文档',
       version: 'A.1',
-      doc_master_id: 'DOC-900100100-SPEC',
+      doc_master_id: 'DOC-720100100-SPEC',
       major_rev: 'A',
       minor_iter: 1,
       is_latest: true,

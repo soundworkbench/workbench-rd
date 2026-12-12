@@ -260,7 +260,7 @@ describe('RS256 JWKS verification (node:crypto native)', () => {
         aud: CLIENT_ID,
         sub: 'sub_001',
         union_id: 'on_demo_lead',
-        name: 'Jason',
+        name: 'Reviewer',
         email: 'lead@example.com',
         email_verified: true,
         nonce: 'nonce-abc',
@@ -282,7 +282,7 @@ describe('RS256 JWKS verification (node:crypto native)', () => {
     expect(verified).toEqual({
       sub: 'sub_001',
       unionId: 'on_demo_lead',
-      name: 'Jason',
+      name: 'Reviewer',
       email: 'lead@example.com',
       emailVerified: true,
       picture: null,
@@ -557,7 +557,7 @@ describe('Full PKCE S256 + state cookie + one-time HttpOnly ticket exchange flow
         capturedTokenRequests.push(p);
       },
       claims: () => ({
-        sub: 'sub_jason',
+        sub: 'sub_reviewer',
         union_id: 'on_demo_lead',
         name: '张工',
         email: 'lead@example.com',

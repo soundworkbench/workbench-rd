@@ -26,11 +26,27 @@ export interface PlmStateSnapshot {
   sapSyncJobs: PlmSapSyncJob[];
 }
 
+export interface PlmDefaultSapBom {
+  bomKey: string;
+  material: string;
+  materialName: string;
+  plant: string;
+  productType?: string;
+}
+
+export interface PlmBomOverviewResponse {
+  bomSummaries: PlmBomSummaryCard[];
+  defaultSapBom: PlmDefaultSapBom | null;
+  totalBomHeaders: number;
+}
+
 export interface PlmOverviewResponse {
   asOf: string;
   sourceStatus: PlmStorageStatus;
   counters: PlmHubSummaryCounters;
   bomSummaries: PlmBomSummaryCard[];
+  boms?: PlmBomSummaryCard[];
+  defaultSapBom?: PlmDefaultSapBom | null;
   cadCoverage: PlmCadToolCoverage[];
   systemBoundaries: PlmSystemBoundaryItem[];
   recentSapJobs: PlmSapSyncJob[];

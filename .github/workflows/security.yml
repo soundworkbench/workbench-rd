@@ -15,6 +15,10 @@ concurrency:
   group: security-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: 'bash --noprofile --norc -c "bash $GITHUB_WORKSPACE/scripts/checked-run.sh {0}"'
+
 jobs:
   codeql:
     name: CodeQL (${{ matrix.language }})
@@ -31,6 +35,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
@@ -56,6 +63,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+        with:
+          persist-credentials: false
+
       - name: Run Dependency Review
         uses: actions/dependency-review-action@v4
         with:
@@ -72,6 +82,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Setup Node.js 22

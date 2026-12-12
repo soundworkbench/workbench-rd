@@ -4,7 +4,8 @@ import {
   getHeaderValue,
   getQueryString,
   getRequestBody,
-  hasAnyRole,
+  requireWorkbenchWriteAccess,
+  resolveEffectiveRoleNames,
   sendError,
 } from './auth-helpers';
 import {
@@ -62,12 +63,18 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             sendJson(
               ctx,
               await listVaultFiles(db, {
-                sapCode: getQueryString(ctx, 'sapCode'),
-                fileCategory: getQueryString(ctx, 'fileCategory'),
-                lifecycle: getQueryString(ctx, 'lifecycle'),
-                docMasterId: getQueryString(ctx, 'docMasterId'),
+                sapCode: getQueryString(ctx, 'sapCode') ?? getQueryString(ctx, 'part_sap_code'),
+                fileCategory:
+                  getQueryString(ctx, 'fileCategory') ?? getQueryString(ctx, 'category'),
+                lifecycle:
+                  getQueryString(ctx, 'lifecycle') ??
+                  getQueryString(ctx, 'lifecycleState') ??
+                  getQueryString(ctx, 'status'),
+                docMasterId: getQueryString(ctx, 'docMasterId') ?? getQueryString(ctx, 'doc_no'),
                 latestOnly: parseOptionalBoolean(getQueryString(ctx, 'latestOnly')) === true,
-                q: getQueryString(ctx, 'q'),
+                q: getQueryString(ctx, 'q') ?? getQueryString(ctx, 'search'),
+                page: parseOptionalInt(getQueryString(ctx, 'page')),
+                pageSize: parseOptionalInt(getQueryString(ctx, 'pageSize')),
               }),
             );
           } catch (err) {
@@ -90,9 +97,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultUpload: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档上传');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const file = await uploadVaultFile(db, body, actor);
+            const file = await uploadVaultFile(db, body, auth.actor);
             sendJson(ctx, { ok: true, file }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -102,9 +113,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultUploadInit: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档分片上传初始化');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await initVaultChunkedUpload(db, body, actor), 201);
+            sendJson(ctx, await initVaultChunkedUpload(db, body, auth.actor), 201);
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -113,9 +128,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultUploadChunk: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档分片写入');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await uploadVaultChunk(body, actor));
+            sendJson(ctx, await uploadVaultChunk(body, auth.actor));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -124,9 +143,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultUploadComplete: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档分片合并落盘');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const file = await completeVaultChunkedUpload(db, body, actor);
+            const file = await completeVaultChunkedUpload(db, body, auth.actor);
             sendJson(ctx, { ok: true, file }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -140,7 +163,10 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
               getQueryString(ctx, 'fileId') ?? ctx.action?.params?.filterByTk ?? '',
             );
             const inline = parseOptionalBoolean(getQueryString(ctx, 'inline')) === true;
-            const dl = await downloadVaultFile(db, fileId, inline);
+            const baseActor = getActorFromContext(ctx);
+            const roles = await resolveEffectiveRoleNames(ctx, db);
+            const actor = { ...baseActor, roles };
+            const dl = await downloadVaultFile(db, fileId, inline, process.env, actor);
             ctx.withoutDataWrapping = true;
             for (const [headerName, headerVal] of Object.entries(dl.headers)) {
               if (typeof ctx.set === 'function') {
@@ -160,9 +186,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmVaultRelease: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '受控图档状态流转');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const file = await transitionVaultFileLifecycle(db, body, actor);
+            const file = await transitionVaultFileLifecycle(db, body, auth.actor);
             sendJson(ctx, { ok: true, file });
           } catch (err) {
             handleActionError(ctx, err);
@@ -188,9 +218,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmReleasePkgCreate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '创建外发受控包');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const pkg = await createReleasePackage(db, body, actor);
+            const pkg = await createReleasePackage(db, body, auth.actor);
             sendJson(ctx, { ok: true, pkg }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -247,6 +281,11 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmReleasePkgRevoke: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '撤回外发受控包');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             const pkgNo = String(
               body.pkgNo ?? getQueryString(ctx, 'pkgNo') ?? ctx.action?.params?.filterByTk ?? '',
@@ -281,9 +320,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmQualityCreate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '创建质量问题');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const issue = await createQualityIssue(db, body, actor);
+            const issue = await createQualityIssue(db, body, auth.actor);
             sendJson(ctx, { ok: true, issue }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -293,6 +336,11 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmQualityUpdate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '更新质量问题');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             const issue = await updateQualityIssue(db, body);
             sendJson(ctx, { ok: true, issue });
@@ -304,9 +352,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmQualityToEcr: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '质量问题转 ECR');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await convertQualityIssueToEcr(db, body, actor), 201);
+            sendJson(ctx, await convertQualityIssueToEcr(db, body, auth.actor), 201);
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -334,6 +386,11 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmCertCreate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '创建合规认证');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             const cert = await createComplianceCert(db, body);
             sendJson(ctx, { ok: true, cert }, 201);
@@ -345,6 +402,11 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmCertUpdate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '更新合规认证');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             const cert = await updateComplianceCert(db, body);
             sendJson(ctx, { ok: true, cert });
@@ -376,9 +438,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmRequirementCreate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '创建需求追溯记录');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const record = await createRequirement(db, body, actor);
+            const record = await createRequirement(db, body, auth.actor);
             sendJson(ctx, { ok: true, record }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -388,6 +454,11 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmRequirementUpdate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '更新需求追溯记录');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             const record = await updateRequirement(db, body);
             sendJson(ctx, { ok: true, record });
@@ -399,9 +470,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmAvlQualApprove: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '批准二供 AVL 资格');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await approveAvlQualification(db, body, actor));
+            sendJson(ctx, await approveAvlQualification(db, body, auth.actor));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -458,6 +533,11 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmCadBomImport: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '导入 CAD BOM 校对');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             sendJson(ctx, await importCadBom(db, body));
           } catch (err) {
@@ -496,9 +576,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmFileMarkupCreate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '创建 3D 图档批注');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const markup = await createFileMarkup(db, body, actor);
+            const markup = await createFileMarkup(db, body, auth.actor);
             sendJson(ctx, { ok: true, markup }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -508,9 +592,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmFileMarkupUpdate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '更新 3D 图档批注');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const markup = await updateFileMarkup(db, body, actor);
+            const markup = await updateFileMarkup(db, body, auth.actor);
             sendJson(ctx, { ok: true, markup });
           } catch (err) {
             handleActionError(ctx, err);
@@ -520,9 +608,13 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmFileMarkupToIssue: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '3D 批注转质量问题');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await convertFileMarkupToIssue(db, body, actor), 201);
+            sendJson(ctx, await convertFileMarkupToIssue(db, body, auth.actor), 201);
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -531,6 +623,11 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
 
         plmFileMarkupDelete: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '删除 3D 图档批注');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             const markupNo = String(
               body.markupNo ??
@@ -538,9 +635,8 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
                 ctx.action?.params?.filterByTk ??
                 '',
             );
-            const actor = getActorFromContext(ctx);
-            const isAdmin = hasAnyRole(ctx, ['root', 'admin']);
-            sendJson(ctx, await deleteFileMarkup(db, { markupNo }, actor, isAdmin));
+            const isAdmin = auth.roles.some((r) => r === 'root' || r === 'admin');
+            sendJson(ctx, await deleteFileMarkup(db, { markupNo }, auth.actor, isAdmin));
           } catch (err) {
             handleActionError(ctx, err);
           }

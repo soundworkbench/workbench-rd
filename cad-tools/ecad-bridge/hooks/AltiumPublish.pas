@@ -4,7 +4,7 @@
   Usage inside Altium Designer:
     1. Run your standard SoundWorkbench OutJob (generating Release\BOM, Release\Gerber,
        Release\PickPlace, Release\PDF).
-    2. Set Project Parameters: SAP_Code (e.g. 101-PCBA-2730) and Revision (e.g. B.2).
+    2. Set Project Parameters: SAP_Code (e.g. 101-PCBA-X1) and Revision (e.g. B.2).
     3. Configure user environment variables (never hardcode secrets in script):
          PLM_BASE_URL=https://workbench.example.com
          PLM_API_TOKEN=<your NocoBase API key>
@@ -119,7 +119,7 @@ Begin
 
     If SapCode = '' Then
     Begin
-        SapCode := InputBox('SoundWorkbench PLM 一键发布', '请输入父件 PCBA SAP 料号（如 101-PCBA-2730）:', '');
+        SapCode := InputBox('SoundWorkbench PLM 一键发布', '请输入父件 PCBA SAP 料号（如 101-PCBA-X1）:', '');
         If Trim(SapCode) = '' Then Exit;
     End;
 

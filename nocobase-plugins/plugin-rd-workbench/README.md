@@ -12,7 +12,7 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 
 ---
 
-## 1. 18 张原生 NocoBase 数据表（小满 ACL 与 MCP 授权清单）
+## 1. 18 张原生 NocoBase 数据表（运维人员 ACL 与 MCP 授权清单）
 
 所有 18 张数据表均通过 `defineCollection` 注册，携带完整的 `interface` 与 `uiSchema.title` 元数据，可直接在 NocoBase 原生表格、看板、工作流与官方 MCP Server 中读取和操作：
 
@@ -21,14 +21,14 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 | `rd_projects` | 研发项目（IPD） | `work_item_id` (unique) | IPD 研发项目与路线图基线（区分 `data_source: seed \| live`） |
 | `rd_workflow_nodes` | IPD 开发流程节点 | `(project_work_item_id, node_key)` (unique) | L2/L3 开发流程节点、评审关口、交付件状态 |
 | `rd_refresh_requests` | 单项目流程刷新队列 | `request_id` (unique) | 60s 防抖单项目刷新请求队列（供宿主机 20s 轮询器消费） |
-| `rd_plm_parts` | PLM 物料主数据 | `sap_code` (unique), `product_type`, `data_source`, `has_bom` | 支持 30,000+ SAP S/4HANA 物料主数据（`9001/9006/9003/9004`）、复用等级、生命周期、AVL 与版本历史 |
-| `rd_plm_bom_headers` | PLM SAP BOM 抬头清单 | `bom_key` (unique), `material`, `plant`, `product_type` | SAP S/4HANA 多工厂/多用途 BOM 抬头（5,700+ 套生产/工程 BOM） |
+| `rd_plm_parts` | PLM 物料主数据 | `sap_code` (unique), `product_type`, `data_source`, `has_bom` | 支持 30,000+ SAP S/4HANA 物料主数据（`FERT/HALB/HAWA/ROH`）、复用等级、生命周期、AVL 与版本历史 |
+| `rd_plm_bom_headers` | PLM SAP BOM 抬头清单 | `bom_key` (unique), `material`, `plant`, `product_type` | SAP S/4HANA 多工厂/多用途 BOM 抬头（生产/工程 BOM） |
 | `rd_plm_bom_rows` | PLM 多级 EBOM 明细行 | `(product_id, seq)`, `sap_code`, `bom_key`, `parent_material`, `child_material` | 预置红线 EBOM 与 SAP 30,000+ 级联 BOM 边（支持递归展开与 Where-Used 反查） |
 | `rd_plm_ecns` | PLM 工程变更单（ECN） | `ecn_no` (unique), `status` | ECN 会签状态机、四部门 CCB 会签、SoD 职责分离、生效批次/工单核验闭环 |
 | `rd_plm_cad_files` | PLM CAD 受控图档库 | `(sap_code, file_name)` (unique) | 原生 CAD/ECAD 图档与 `FOR UPDATE` + `locked_by_user_id` 检出锁 |
 | `rd_plm_sap_jobs` | PLM SAP 同步与预检任务 | `job_no` (unique) | SAP ERP 抛转前 4/5 项校验预检（Dry-Run）、批量同步回执与入队记录 |
 | `rd_plm_bom_baselines` | PLM EBOM 冻结基线 | `baseline_no` (unique), `material` | EVT/DVT/PVT/MP 阶段冻结 BOM 不可变快照与任意双版本红线 Diff |
-| `rd_plm_part_requests` | PLM 新料查重与预编码申请 | `request_no` (unique), `status` | 全库 27k 物料查重、SoundWorkbench `9001/9006/9003/9004` 预编码申请与 SoD 审批建档 |
+| `rd_plm_part_requests` | PLM 新料查重与预编码申请 | `request_no` (unique), `status` | 全库 物料查重、SoundWorkbench `FERT/HALB/HAWA/ROH` 预编码申请与 SoD 审批建档 |
 | `rd_plm_ecrs` | PLM 工程变更申请（ECR） | `ecr_no` (unique), `status` | 变更前影响评估（自动 Where-Used + 安规证书影响标志 + 改模/呆滞预估）与一键转 ECN |
 | `rd_plm_files` | PLM 受控电子图档仓 | `file_id` (unique), `(sap_code, lifecycle)`, `doc_master_id`, `is_latest` | 真实受控文件电子仓：支持文档主对象不可变版本链（新增 `doc_master_id` / `major_rev` / `minor_iter` / `is_latest` / `superseded_by_file_id` / `ecn_no` 六个向后兼容增量字段）、发布物理只读锁（`0444`）、读取期 SHA-256 完整性核验、15MB 直传 + 200MB 分片流式上传 |
 | `rd_plm_release_packages` | PLM 供应商外发受控包 | `pkg_no` (unique), `status` | 严格禁止未发布文件外发（422）、受控水印、有效期/次数限制、下载审计与人工撤销 |
@@ -37,7 +37,7 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 | `rd_plm_requirements` | PLM 需求追踪 RTM 与二供 AVL | `req_no` (unique), `(record_type, material)` | 需求追踪矩阵（RTM）验证通过率与二供 AVL 资格验证（批准后原子写入 `rd_plm_parts.avl_json`） |
 | `rd_plm_file_markups` | PLM 3D 图档评审批注 | `markup_no` (unique), `file_id`, `sap_code` | 浏览器原生 3D 看图三维锚点批注、视角复现、已解决核验及一键转 DVT 质量缺陷 |
 
-> **给小满的 ACL 建议（全部 18 张表）**：
+> **给运维人员的 ACL 建议（全部 18 张表）**：
 > - `rd_meegle_sync` 角色授予 `rd_projects`、`rd_workflow_nodes`、`rd_refresh_requests` 以及 SAP 只读同步目标表 `rd_plm_parts`、`rd_plm_bom_headers`、`rd_plm_bom_rows`、`rd_plm_sap_jobs` 的读写权限；
 > - `rd_builder` 角色授予全部 18 张 `rd_*` 表的读写权限（但不允许直接调用 `syncMeegle` / `syncSapPlm`）。
 > - 插件在 `install()` / `afterEnable()` 时自动幂等创建 15 条高频索引（含 `idx_rd_plm_file_markups_file`、`idx_rd_plm_file_markups_sap`）并执行幂等初始化种子：仅当对应集合计数为 `0` 时导入示范数据，**绝不覆盖已有实时 Meegle / SAP 或业务数据**。
@@ -62,7 +62,7 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 | `/api/rdWorkbench:plmCreatePart` | POST | `loggedIn` | 新建物料主数据及关联受控图档 |
 | `/api/rdWorkbench:plmUpdatePart` | POST | `loggedIn` | 更新物料属性并自动追加版本履历 |
 | `/api/rdWorkbench:plmWhereUsed` | GET | `loggedIn` | 多级递归 Where-Used 反向追溯（`?sap=...&maxDepth=5`，返回直属/上级 SAP 父件 `sapParents`、顶层成品 `topLevelProducts`、关联样机 BOM 与 ECN） |
-| `/api/rdWorkbench:plmBomSearch` | GET | `loggedIn` | 跨预置样机 EBOM 与全部 5,700+ SAP BOM 抬头分页检索（`q`/`plant`/`productType`/`dataSource`/`page`/`pageSize`） |
+| `/api/rdWorkbench:plmBomSearch` | GET | `loggedIn` | 跨预置样机 EBOM 与全部 SAP BOM 抬头分页检索（`q`/`plant`/`productType`/`dataSource`/`page`/`pageSize`） |
 | `/api/rdWorkbench:plmBom` | GET | `loggedIn` | 获取预置样机 EBOM 或任意 SAP 料号多级递归展开 EBOM（`?productId=...&plant=...&bomKey=...&maxDepth=6`，循环安全） |
 | `/api/rdWorkbench:plmBomDiff` | GET | `loggedIn` | 获取产品多级 EBOM 与红线差异统计（已禁用 NocoBase `dataWrapping` 破坏性改写） |
 | `/api/rdWorkbench:plmEcns` | GET | `loggedIn` | ECN 工程变更单列表筛选 |
@@ -72,7 +72,7 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 | `/api/rdWorkbench:plmSapSync` | GET / POST | `loggedIn` | GET 获取抛转队列；POST 执行 `dry_run` 预检或 `queue` 入队（不通过校验返回 `422`） |
 | `/api/rdWorkbench:plmPartSimilar` | GET | `loggedIn` | 全库物料模糊查重相似度检索（`?q=&productType=&limit=`） |
 | `/api/rdWorkbench:plmPartRequests` | GET | `loggedIn` | 新料预编码申请列表 |
-| `/api/rdWorkbench:plmPartRequestCreate` | POST | `loggedIn` | 强制全库查重并生成SoundWorkbench预编码（`9001/9006/9003/9004`）进入待审核 |
+| `/api/rdWorkbench:plmPartRequestCreate` | POST | `loggedIn` | 强制全库查重并生成SoundWorkbench预编码（`FERT/HALB/HAWA/ROH`）进入待审核 |
 | `/api/rdWorkbench:plmPartRequestReview` | POST | `loggedIn` | 审批/驳回新料申请（SoD 职责分离校验，批准后自动建档 WIP 物料） |
 | `/api/rdWorkbench:plmBaselines` | GET | `loggedIn` | 查询已冻结的 BOM 基线清单 |
 | `/api/rdWorkbench:plmBaselineFreeze` | POST | `loggedIn` | 展开当前预置或任意 SAP 多级 BOM 并冻结为不可变 EVT/DVT/PVT/MP 基线 |

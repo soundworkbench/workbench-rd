@@ -618,7 +618,7 @@ describe('PLM Declarative State Machines, SoD & Org-Config Seam', () => {
       expect(cfg.brandName).toBe(DEFAULT_ORG_CONFIG.brandName);
       expect(cfg.brandDisplayName).toBe(DEFAULT_ORG_CONFIG.brandDisplayName);
       expect(cfg.defaultHostUrl).toBe(DEFAULT_ORG_CONFIG.defaultHostUrl);
-      expect(cfg.sapMaterialTypeLabels['9001']).toBe(DEFAULT_ORG_CONFIG.sapMaterialTypeLabels['9001']);
+      expect(cfg.sapMaterialTypeLabels['FERT']).toBe(DEFAULT_ORG_CONFIG.sapMaterialTypeLabels['FERT']);
       expect(cfg.demoSeedMeta.enableDemoSeed).toBe(true);
     });
 
@@ -634,7 +634,7 @@ describe('PLM Declarative State Machines, SoD & Org-Config Seam', () => {
           brandWatermarkSuffix: '示例受控严禁外传',
           defaultHostUrl: 'https://rd.example.com/',
           sapMaterialTypeLabels: {
-            '9001': '定制成品',
+            'FERT': '定制成品',
             '9999': '实验物料',
           },
           demoSeedMeta: {
@@ -648,11 +648,11 @@ describe('PLM Declarative State Machines, SoD & Org-Config Seam', () => {
       const fromFile = getOrgConfig({ RD_WORKBENCH_ORG_CONFIG: cfgPath });
       expect(fromFile.brandName).toBe('ACME-RD');
       expect(fromFile.defaultHostUrl).toBe('https://rd.example.com');
-      expect(fromFile.sapMaterialTypeLabels['9001']).toBe('定制成品');
+      expect(fromFile.sapMaterialTypeLabels['FERT']).toBe('定制成品');
       expect(fromFile.sapMaterialTypeLabels['9999']).toBe('实验物料');
       // Non-overridden defaults stay intact
-      expect(fromFile.sapMaterialTypeLabels['9004']).toBe(
-        DEFAULT_ORG_CONFIG.sapMaterialTypeLabels['9004'],
+      expect(fromFile.sapMaterialTypeLabels['ROH']).toBe(
+        DEFAULT_ORG_CONFIG.sapMaterialTypeLabels['ROH'],
       );
       expect(fromFile.demoSeedMeta.enableDemoSeed).toBe(false);
 
@@ -660,11 +660,11 @@ describe('PLM Declarative State Machines, SoD & Org-Config Seam', () => {
       const fromEnvOverride = loadOrgConfig({
         RD_WORKBENCH_ORG_CONFIG: cfgPath,
         RD_WORKBENCH_BRAND_NAME: 'OVERRIDE-ORG',
-        RD_WORKBENCH_SAP_MATERIAL_TYPE_LABELS: JSON.stringify({ '9001': '环境变量成品' }),
+        RD_WORKBENCH_SAP_MATERIAL_TYPE_LABELS: JSON.stringify({ 'FERT': '环境变量成品' }),
       });
       expect(fromEnvOverride.brandName).toBe('OVERRIDE-ORG');
       expect(fromEnvOverride.brandDisplayName).toBe('示例精密仪器');
-      expect(fromEnvOverride.sapMaterialTypeLabels['9001']).toBe('环境变量成品');
+      expect(fromEnvOverride.sapMaterialTypeLabels['FERT']).toBe('环境变量成品');
     });
 
     it('gracefully falls back when RD_WORKBENCH_ORG_CONFIG points to a non-existent file and rejects malformed JSON', () => {

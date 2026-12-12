@@ -6,8 +6,8 @@ import type { CollectionMetadataDefinition } from './types.js';
  * SAFETY CONTRACT:
  * - Every collection name, column name, field type, interface, and enum value is mirrored 1:1
  *   from `nocobase-plugins/plugin-rd-workbench/src/server/collections/*.ts`.
- * - `autoCreate` is unconditionally `false`: physical Postgres tables in `nocobase-pg16`
- *   (holding 27,193+ live SAP materials, BOMs, projects, and workflow nodes) are NEVER dropped,
+ * - `autoCreate` is unconditionally `false`: physical Postgres tables in the application database
+ *   (holding live SAP materials, BOMs, projects, and workflow nodes) are NEVER dropped,
  *   recreated, or destructively altered by UI metadata registration.
  */
 export const WORKBENCH_COLLECTION_METADATA: readonly CollectionMetadataDefinition[] = [
@@ -194,7 +194,7 @@ export const WORKBENCH_COLLECTION_METADATA: readonly CollectionMetadataDefinitio
   {
     name: 'rd_plm_parts',
     title: 'PLM 物料主数据',
-    description: '2.7 万条 SAP S/4HANA 物料与 PLM 研发主数据（9001/9006/9003/9004）',
+    description: 'SAP S/4HANA 物料与 PLM 研发主数据（FERT/HALB/HAWA/ROH）',
     primaryKey: 'id',
     createdAt: true,
     updatedAt: true,
@@ -385,10 +385,6 @@ export const WORKBENCH_COLLECTION_METADATA: readonly CollectionMetadataDefinitio
           title: 'SAP 物料类型',
           'x-component': 'Select',
           enum: [
-            { value: '9001', label: '9001 整机成品', color: 'blue' },
-            { value: '9006', label: '9006 自制半成品', color: 'geekblue' },
-            { value: '9003', label: '9003 外购组件', color: 'purple' },
-            { value: '9004', label: '9004 原料器件', color: 'green' },
             { value: 'FERT', label: '成品 FERT', color: 'blue' },
             { value: 'HALB', label: '半成品 HALB', color: 'geekblue' },
             { value: 'ROH', label: '原材料 ROH', color: 'green' },

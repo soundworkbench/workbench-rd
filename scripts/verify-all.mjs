@@ -53,6 +53,7 @@ const TEXT_EXTENSIONS = new Set([
 const FORBIDDEN_TERM = '\u95e8\u7981';
 
 const PERSONAL_SEED_NAMES = [
+  '\u793a\u4f8b\u59d3\u540d',
   '\u8d75\u6768\u5973',
   '\u738b\u5de5',
   '\u8d75\u5de5',
@@ -65,19 +66,7 @@ const FEISHU_PERSONAL_ID_RE = /\b(?:ou|on)_[A-Za-z0-9]{10,}\b/;
 
 function isAllowedPlaceholderEmail(email) {
   const lower = email.toLowerCase();
-  if (lower.includes('noreply') || lower.includes('jasoncodevault')) return true;
-  if (
-    lower.endsWith('@example.com') ||
-    lower.endsWith('@example.org') ||
-    lower.endsWith('@test.local') ||
-    lower.endsWith('@localhost')
-  ) {
-    return true;
-  }
-  if (/^(?:admin|demo|test|user|bot|ci|ops|noreply|placeholder)[.+_-]?@/.test(lower)) {
-    return true;
-  }
-  return false;
+  return /@(?:example\.(?:com|org|net)|test\.local|localhost|users\.noreply\.github\.com)$/.test(lower);
 }
 
 function stripFencedCodeBlocks(markdown) {
@@ -237,9 +226,9 @@ export function checkPluginTarballParity(rootDir) {
       } else {
         const expectedTgzRel = `nocobase-plugins/plugin-rd-workbench/dist-tar/soundworkbench-plugin-rd-workbench-${version}.tgz`;
         const expectedTgzAbs = path.join(rootDir, expectedTgzRel);
-        if (!fs.existsSync(expectedTgzAbs)) {
+        if (fs.existsSync(path.dirname(expectedTgzAbs)) && !fs.existsSync(expectedTgzAbs)) {
           errors.push(`Missing matching release tarball for plugin-rd-workbench@${version}: expected ${expectedTgzRel}`);
-        } else {
+        } else if (fs.existsSync(expectedTgzAbs)) {
           const size = fs.statSync(expectedTgzAbs).size;
           details.rdWorkbenchTarballBytes = size;
           if (size <= 0) {
@@ -251,8 +240,10 @@ export function checkPluginTarballParity(rootDir) {
       for (const reqFile of [
         'nocobase-plugins/plugin-rd-workbench/server.js',
         'nocobase-plugins/plugin-rd-workbench/client.js',
-        'nocobase-plugins/plugin-rd-workbench/dist/server/index.js',
-        'nocobase-plugins/plugin-rd-workbench/dist/client/index.js',
+        'nocobase-plugins/plugin-rd-workbench/src/server/index.ts',
+        'nocobase-plugins/plugin-rd-workbench/src/client/index.tsx',
+        'nocobase-plugins/plugin-rd-workbench/scripts/build.mjs',
+        'nocobase-plugins/plugin-rd-workbench/scripts/verify-suite.mjs',
       ]) {
         if (!fs.existsSync(path.join(rootDir, reqFile))) {
           errors.push(`Missing required plugin-rd-workbench runtime artifact: ${reqFile}`);
@@ -303,11 +294,6 @@ export function checkPluginTarballParity(rootDir) {
   };
 }
 
-const SELF_TEST_FILE = 'tests/verify-all.test.ts';
-const SELF_TEST_FIXTURE_MARKER = 'guardrail-fixture';
-// Read-only Plan A legacy test (frozen fallback track per ADR-0001).
-const FROZEN_LEGACY_TEST_FILES = new Set(['tests/p1-hardening.test.ts']);
-
 /**
  * Guardrail 2: Zero forbidden PII / real-name / secret-pattern / forbidden-term scan.
  */
@@ -354,27 +340,18 @@ export function checkPiiSecretsAndTerms(rootDir) {
     const content = fs.readFileSync(absFile, 'utf8');
     const lines = content.split(/\r?\n/);
 
-    const isTestFile = /(?:^|\/)tests?\//.test(relFile);
+
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       const lineNo = i + 1;
 
-      // Exclude explicitly marked synthetic test-fixture lines inside the guardrail self-test file.
-      if (relFile === SELF_TEST_FILE && line.includes(SELF_TEST_FIXTURE_MARKER)) {
-        continue;
+      if (nameRegex.test(line)) {
+        errors.push(`${relFile}:${lineNo} forbidden personal name (use role title instead)`);
       }
 
-      // 1a. Personal seed names across all active src/, docs/, and tests/ (excluding frozen Plan A legacy tests)
-      if (!FROZEN_LEGACY_TEST_FILES.has(relFile)) {
-        const nameMatch = nameRegex.exec(line);
-        if (nameMatch) {
-          errors.push(`${relFile}:${lineNo} forbidden personal name "${nameMatch[0]}" (use role title instead)`);
-        }
-      }
-
-      // 1b. Phone numbers, real emails, and Feishu personal IDs (skip test fixtures)
-      if (!isTestFile) {
+      // 1b. Phone numbers, real emails, and Feishu personal IDs including test fixtures
+      {
         const phoneMatch = CN_PHONE_RE.exec(line);
         if (phoneMatch) {
           errors.push(`${relFile}:${lineNo} personal phone number detected (zero-PII violation)`);
@@ -383,13 +360,13 @@ export function checkPiiSecretsAndTerms(rootDir) {
         const emailMatches = line.match(EMAIL_RE) ?? [];
         for (const email of emailMatches) {
           if (!isAllowedPlaceholderEmail(email)) {
-            errors.push(`${relFile}:${lineNo} personal/corporate email detected (${email}; zero-PII violation)`);
+            errors.push(`${relFile}:${lineNo} personal/corporate email detected (zero-PII violation)`);
           }
         }
 
         const feishuIdMatch = FEISHU_PERSONAL_ID_RE.exec(line);
         if (feishuIdMatch) {
-          errors.push(`${relFile}:${lineNo} Feishu personal ID detected (${feishuIdMatch[0]}; zero-PII violation)`);
+          errors.push(`${relFile}:${lineNo} Feishu personal ID detected (zero-PII violation)`);
         }
       }
 

@@ -98,6 +98,7 @@ export interface RoadmapItem {
 }
 
 export interface RdProject {
+  source?: 'native' | 'external';
   id: string;
   n: string;
   tpl: string;

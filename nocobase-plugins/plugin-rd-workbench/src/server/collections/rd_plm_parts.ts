@@ -163,10 +163,6 @@ export default defineCollection({
         title: 'SAP 物料类型',
         'x-component': 'Select',
         enum: [
-          { value: '9001', label: '9001 整机成品', color: 'blue' },
-          { value: '9006', label: '9006 自制半成品', color: 'geekblue' },
-          { value: '9003', label: '9003 外购组件', color: 'purple' },
-          { value: '9004', label: '9004 原料器件', color: 'green' },
           { value: 'FERT', label: '成品 FERT', color: 'blue' },
           { value: 'HALB', label: '半成品 HALB', color: 'geekblue' },
           { value: 'ROH', label: '原材料 ROH', color: 'green' },

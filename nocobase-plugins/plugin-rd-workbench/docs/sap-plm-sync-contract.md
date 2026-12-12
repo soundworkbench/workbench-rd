@@ -1,6 +1,6 @@
 # SAP S/4HANA Cloud 只读同步契约（`POST /api/rdWorkbench:syncSapPlm`）
 
-本文档面向宿主机 SAP 同步脚本与运维工程师（小满），定义从公司 **SAP S/4HANA Cloud**（OData V2 `API_PRODUCT_SRV` + `API_BILL_OF_MATERIAL_SRV;v=0002`）向 NocoBase 插件 `@soundworkbench/plugin-rd-workbench`（PostgreSQL 原生集合）单向只读同步 **27,168+ 物料主数据** 与 **5,748+ BOM 抬头 / 24,830+ BOM 明细行** 的标准接口契约。
+本文档面向宿主机 SAP 同步脚本与运维工程师，定义从公司 **SAP S/4HANA Cloud**（OData V2 `API_PRODUCT_SRV` + `API_BILL_OF_MATERIAL_SRV;v=0002`）向 NocoBase 插件 `@soundworkbench/plugin-rd-workbench`（PostgreSQL 原生集合）单向只读同步 **物料主数据** 与 **BOM 抬头 / BOM 明细行** 的标准接口契约。
 
 ---
 
@@ -26,9 +26,9 @@
 - **服务端单批硬上限**：`2,000` 条/请求（超出返回 `400 INVALID_SAP_SYNC_BATCH`）。
 - **生产推荐批次大小**：**`1,000` 条/请求**（PG 内部按 250 行/语句分块单事务 `ON CONFLICT` Upsert，每批耗时 < 60ms）。
 - **标准 4 步执行顺序（使用同一个 `syncRunId`，如 `sap-20261209-001`）**：
-  1. `mode: "parts_batch"` — 分批推送全量/增量物料主数据（27,168 条 ≈ 28 批）；
-  2. `mode: "bom_headers_batch"` — 分批推送 BOM 抬头（5,748 条 ≈ 6 批），自动置位匹配物料的 `has_bom = true`；
-  3. `mode: "bom_items_batch"` — 分批推送 BOM 明细行（24,830 条 ≈ 25 批），建议按 `bomKey` 边界切批；
+  1. `mode: "parts_batch"` — 分批推送全量/增量物料主数据；
+  2. `mode: "bom_headers_batch"` — 分批推送 BOM 抬头，自动置位匹配物料的 `has_bom = true`；
+  3. `mode: "bom_items_batch"` — 分批推送 BOM 明细行，建议按 `bomKey` 边界切批；
   4. `mode: "finalize"` — 刷新全表 `rd_plm_parts.has_bom` 标记与 `rd_plm_bom_headers.item_count`，写入零 PII 同步回执到 `rd_plm_sap_jobs` 并返回实库统计。
 
 > **大 BOM 跨批拆分提示**：若单个 `bomKey` 明细行数超过 1,000 行需要拆成多个 `bom_items_batch` 请求，请在第 1 批传入 `"replaceBomKeys": ["<bomKey>"]`（先清空旧行再写入），第 2 批及后续批次传入 `"replaceBomKeys": []`（仅追加不重复清空）。
@@ -84,7 +84,7 @@
 
 ---
 
-## 4. 完整请求体 Schema 与 `curl` 示例（给小满）
+## 4. 完整请求体 Schema 与 `curl` 示例（给运维人员）
 
 环境变量准备：
 ```bash
@@ -271,7 +271,7 @@ curl -sS -X POST "${NB_BASE}/api/rdWorkbench:syncSapPlm" \
 curl -sS "${NB_BASE}/api/rdWorkbench:plmParts?productType=FERT&hasBom=1&page=1&pageSize=20" \
   -H "Authorization: Bearer <USER_JWT>"
 
-# 2. 在 5,748 套 BOM 抬头中模糊检索
+# 2. 在 BOM 抬头中模糊检索
 curl -sS "${NB_BASE}/api/rdWorkbench:plmBomSearch?q=8500&plant=1000&page=1&pageSize=20" \
   -H "Authorization: Bearer <USER_JWT>"
 

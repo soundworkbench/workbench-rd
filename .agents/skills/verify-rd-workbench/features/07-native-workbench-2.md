@@ -7,7 +7,7 @@ Native Hybrid Workbench 2.0 lives inside the NocoBase `/admin` shell under the t
 - `v2-schema-verify`: read-only CLI check (`npm --prefix nocobase-scripts run verify -- --json`) confirms 10 collection metadata sets, 2 themes, and all 7 pages (`swb-rd-v2-*` schema UIDs) exist without mutating any table.
 - `v2-projects-hybrid`: `研发项目` page (`swb-rd-v2-projects-page`) switches across `发布路线图` (`RdRoadmapBlock`), `项目清单与统计` (ECharts + native `rd_projects` table with Filter/Export/Detail Drawer), and `原生甘特图（对比）` (`pvt_date` → `planned_release_date`).
 - `v2-flow-and-planning`: `开发流程` (`RdFlowBlock`) and `架构规划` (`RdPlanningBlock`) render inside native NocoBase CardItem layouts.
-- `v2-plm-native-views`: `PLM 物料与 BOM` (`RdPlmBlock` + 27k native `rd_plm_parts` table), `PLM 变更管理` (ECN Kanban + `rd_plm_ecns` / `rd_plm_ecrs` tables), `PLM 质量与合规` (DVT ECharts + Kanban, Ex/Safety cert Calendar by `expires_at`, RTM/AVL table), and `PLM 图档与 SAP` (`rd_plm_files`, `rd_plm_release_packages`, `rd_plm_sap_jobs`).
+- `v2-plm-native-views`: `PLM 物料与 BOM` (`RdPlmBlock` + native `rd_plm_parts` table), `PLM 变更管理` (ECN Kanban + `rd_plm_ecns` / `rd_plm_ecrs` tables), `PLM 质量与合规` (DVT ECharts + Kanban, Ex/Safety cert Calendar by `expires_at`, RTM/AVL table), and `PLM 图档与 SAP` (`rd_plm_files`, `rd_plm_release_packages`, `rd_plm_sap_jobs`).
 
 ## How to get to it (user POV)
 

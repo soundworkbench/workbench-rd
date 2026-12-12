@@ -28,16 +28,16 @@ export { csvCell };
 
 export type PlmBomViewMode = 'tree' | 'parts';
 export type PlmRedlineFilter = 'all' | 'changed';
-export type PlmPartFilterKey = 'ALL' | '9001' | '9006' | '9003' | '9004' | 'HAS_BOM' | 'SEED';
+export type PlmPartFilterKey = 'ALL' | 'FERT' | 'HALB' | 'HAWA' | 'ROH' | 'HAS_BOM' | 'SEED';
 
 const CAD_FILTER_OPTIONS = ['ALL', 'SolidWorks', 'UG', 'Cadence', 'Altium'] as const;
 
 const PART_FILTER_OPTIONS: Array<{ key: PlmPartFilterKey; label: string }> = [
   { key: 'ALL', label: '全部' },
-  { key: '9001', label: '9001 整机成品' },
-  { key: '9006', label: '9006 自制半成品' },
-  { key: '9003', label: '9003 外购组件' },
-  { key: '9004', label: '9004 原料器件' },
+  { key: 'FERT', label: 'FERT 整机成品' },
+  { key: 'HALB', label: 'HALB 自制半成品' },
+  { key: 'HAWA', label: 'HAWA 外购组件' },
+  { key: 'ROH', label: 'ROH 原料器件' },
   { key: 'HAS_BOM', label: '含 BOM' },
   { key: 'SEED', label: 'PLM 样机' },
 ];
@@ -161,10 +161,10 @@ export function PlmBomTree({
     };
     if (debouncedPartsQuery) filter.q = debouncedPartsQuery;
     if (
-      partFilter === '9001' ||
-      partFilter === '9006' ||
-      partFilter === '9003' ||
-      partFilter === '9004'
+      partFilter === 'FERT' ||
+      partFilter === 'HALB' ||
+      partFilter === 'HAWA' ||
+      partFilter === 'ROH'
     ) {
       filter.productType = partFilter;
     } else if (partFilter === 'HAS_BOM') {

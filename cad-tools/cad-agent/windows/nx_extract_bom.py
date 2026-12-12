@@ -3,9 +3,9 @@ r"""SoundWorkbench UG (Siemens NX) Headless BOM & Neutral STEP Extractor (NXOpen
 
 Compatible with Siemens NX batch runner (`run_journal`):
     "%UGII_BASE_DIR%\NXBIN\run_journal.exe" nx_extract_bom.py -args ^
-        "C:\Work\101-ASM-2730\DemoDevice-X1_Shell.prt" ^
-        "C:\Work\101-ASM-2730\nx_bom_manifest.json" ^
-        "C:\Work\101-ASM-2730\DemoDevice-X1_Shell.step"
+        "C:\Work\101-ASM-X1\DemoDevice-X1_Shell.prt" ^
+        "C:\Work\101-ASM-X1\nx_bom_manifest.json" ^
+        "C:\Work\101-ASM-X1\DemoDevice-X1_Shell.step"
 
 Outputs standardized JSON manifest (`schema: soundworkbench.cad.bom_manifest.v1`)
 consumed directly by `swb-cad-agent checkin --bom <json> --step <step>`.

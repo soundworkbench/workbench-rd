@@ -13,6 +13,7 @@ import type {
   PlmSimilarPartHit,
 } from '../../shared/plm/index';
 import type { WorkbenchActor } from '../auth-helpers';
+import { findPendingPartRequest, lockPartRequests } from '../part-selector/workflow-dedup';
 import { isPostgresDb, runPgSelect } from '../sap-plm-service';
 import {
   mapPartRow,
@@ -122,7 +123,7 @@ function mapPartRequestRow(raw: Record<string, any>): PlmPartRequest {
     requestNo: String(raw.request_no),
     proposedName: String(raw.proposed_name),
     spec: String(raw.spec ?? ''),
-    productType: (raw.product_type || '9004') as PlmPartRequestProductType,
+    productType: (raw.product_type || 'ROH') as PlmPartRequestProductType,
     productGroup: String(raw.product_group ?? ''),
     baseUnit: String(raw.base_unit ?? 'EA'),
     reuseGrade: (raw.reuse_grade || '专用件') as PlmReuseLevel,
@@ -185,43 +186,49 @@ export async function createPartRequest(
     limit: 8,
   });
 
-  const model = db.getCollection('rd_plm_part_requests')!.model;
-  const existing = (await model.findAll()).map(toPlain);
-  const year = new Date(nowMs).toISOString().slice(0, 4);
-  const nextReqSeq = nextSequenceNumber(
-    existing.map((r) => String(r.request_no ?? '')),
-    /^PRQ-\d{4}-(\d+)$/,
-  );
-  const requestNo = `PRQ-${year}-${String(nextReqSeq).padStart(4, '0')}`;
+  return db.sequelize.transaction(async (transaction) => {
+    await lockPartRequests(db, transaction);
+    const prior = await findPendingPartRequest(db, data, transaction);
+    if (prior) throw new PlmServiceError('DUPLICATE_PART_REQUEST', 409, '该型号已有待评审的新料申请', { requestNo: prior });
 
-  const nextCodeSeq = nextSequenceNumber(
-    existing
-      .filter((r) => String(r.product_type ?? '') === data.productType)
-      .map((r) => String(r.generated_sap_code ?? '')),
-    new RegExp(`^${data.productType}-PLM-(\\d+)$`),
-  );
-  const generatedSapCode = `${data.productType}-PLM-${String(nextCodeSeq).padStart(4, '0')}`;
+    const model = db.getCollection('rd_plm_part_requests')!.model;
+    const existing = (await model.findAll({ transaction })).map(toPlain);
+    const year = new Date(nowMs).toISOString().slice(0, 4);
+    const nextReqSeq = nextSequenceNumber(
+      existing.map((r) => String(r.request_no ?? '')),
+      /^PRQ-\d{4}-(\d+)$/,
+    );
+    const requestNo = `PRQ-${year}-${String(nextReqSeq).padStart(4, '0')}`;
 
-  const created = await model.create({
-    request_no: requestNo,
-    proposed_name: data.proposedName,
-    spec: data.spec,
-    product_type: data.productType,
-    product_group: data.productGroup?.trim() || '',
-    base_unit: data.baseUnit?.trim() || 'EA',
-    reuse_grade: data.reuseGrade ?? '专用件',
-    similar_hits_json: sim.hits,
-    generated_sap_code: generatedSapCode,
-    status: 'review',
-    applicant: actor.name,
-    applicant_user_id: actor.userId,
-    reviewer: null,
-    reviewer_user_id: null,
-    review_comment: null,
-    created_at: new Date(nowMs),
+    const nextCodeSeq = nextSequenceNumber(
+      existing
+        .filter((r) => String(r.product_type ?? '') === data.productType)
+        .map((r) => String(r.generated_sap_code ?? '')),
+      new RegExp(`^${data.productType}-PLM-(\\d+)$`),
+    );
+    const generatedSapCode = `${data.productType}-PLM-${String(nextCodeSeq).padStart(4, '0')}`;
+
+    const created = await model.create({
+      request_no: requestNo,
+      proposed_name: data.proposedName,
+      spec: data.spec,
+      product_type: data.productType,
+      product_group: data.productGroup?.trim() || '',
+      base_unit: data.baseUnit?.trim() || 'EA',
+      reuse_grade: data.reuseGrade ?? '专用件',
+      similar_hits_json: sim.hits,
+      generated_sap_code: generatedSapCode,
+      status: 'review',
+      applicant: actor.name,
+      applicant_user_id: actor.userId,
+      reviewer: null,
+      reviewer_user_id: null,
+      review_comment: null,
+      created_at: new Date(nowMs),
+    }, { transaction });
+
+    return mapPartRequestRow(toPlain(created));
   });
-
-  return mapPartRequestRow(toPlain(created));
 }
 
 export async function reviewPartRequest(
@@ -290,13 +297,13 @@ export async function reviewPartRequest(
       if (existingPart) {
         createdPart = mapPartRow(toPlain(existingPart), []);
       } else {
-        const pt = String(plain.product_type ?? '9004');
-        const tool = pt === '9001' || pt === '9006' ? 'SolidWorks' : '采购标准件';
+        const pt = String(plain.product_type ?? 'ROH');
+        const tool = pt === 'FERT' || pt === 'HALB' ? 'SolidWorks' : '采购标准件';
         const categoryMap: Record<string, string> = {
-          '9001': '整机成品',
-          '9006': '自制半成品',
-          '9003': '外购组件',
-          '9004': '原料器件',
+          'FERT': '整机成品',
+          'HALB': '自制半成品',
+          'HAWA': '外购组件',
+          'ROH': '原料器件',
         };
         const unit = String(plain.base_unit || 'EA');
         const history: PlmRevisionEntry[] = [
@@ -318,7 +325,7 @@ export async function reviewPartRequest(
             lifecycle: 'WIP',
             lock_status: '已受控',
             sap_sync_status: '未同步',
-            shape: pt === '9004' ? 'pcb' : 'enclosure',
+            shape: pt === 'ROH' ? 'pcb' : 'enclosure',
             owner_name: String(plain.applicant || actor.name),
             spec: String(plain.spec ?? ''),
             unit,

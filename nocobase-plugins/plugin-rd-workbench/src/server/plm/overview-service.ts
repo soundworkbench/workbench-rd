@@ -1,8 +1,10 @@
 import type { Database } from '@nocobase/database';
 import type {
   PlmBom,
+  PlmBomOverviewResponse,
   PlmBomSummaryCard,
   PlmCadToolCoverage,
+  PlmDefaultSapBom,
   PlmHubSummaryCounters,
   PlmOverviewResponse,
   PlmProductTypeFacet,
@@ -10,6 +12,7 @@ import type {
 } from '../../shared/plm/index';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { isPostgresDb, runPgSelect } from '../sap-plm-service';
+import { queryTopSapLiveBomHeaders } from './bom-service';
 import {
   ALL_CAD_TOOLS,
   formatProductTypeFacets,
@@ -288,9 +291,100 @@ export async function getPlmHubSummaryCounters(db: Database): Promise<PlmHubSumm
   return stats.counters;
 }
 
+function summarizeBoms(
+  topSapHeaders: Awaited<ReturnType<typeof queryTopSapLiveBomHeaders>>,
+  seedBoms: Record<string, PlmBom>,
+  ecns: Awaited<ReturnType<typeof loadAllEcns>> = [],
+): Pick<PlmBomOverviewResponse, 'bomSummaries' | 'defaultSapBom'> {
+  const topFirst = topSapHeaders[0];
+  const defaultSapBom: PlmDefaultSapBom | null = topFirst
+    ? {
+        bomKey: String(topFirst.bom_key),
+        material: String(topFirst.material),
+        materialName: String(topFirst.material_name || topFirst.material),
+        plant: String(topFirst.plant ?? ''),
+        productType: topFirst.product_type ? String(topFirst.product_type) : undefined,
+      }
+    : null;
+
+  let bomSummaries: PlmBomSummaryCard[];
+  if (topSapHeaders.length > 0) {
+    const hasFERT = topSapHeaders.some(
+      (h) => String(h.product_type ?? '').trim().toUpperCase() === 'FERT',
+    );
+    const featuredHeaders = hasFERT
+      ? topSapHeaders.filter((h) => String(h.product_type ?? '').trim().toUpperCase() === 'FERT')
+      : topSapHeaders;
+
+    bomSummaries = featuredHeaders.map((h) => {
+      const material = String(h.material);
+      const bomKey = String(h.bom_key);
+      const plant = h.plant ? String(h.plant) : undefined;
+      const openEcnCount = ecns.filter(
+        (e) =>
+          (e.status === '草稿' || e.status === '评审中' || e.status === '待推 SAP') &&
+          e.changes.some((c) => c.sap === material),
+      ).length;
+      return {
+        id: bomKey,
+        bomKey,
+        material,
+        plant,
+        productType: h.product_type ? String(h.product_type) : undefined,
+        dataSource: 'sap_live',
+        productName: String(h.material_name || material),
+        baseRev: String(h.bom_no || '01'),
+        draftRev: String(h.bom_version_status || 'Active'),
+        feishuProjId: '',
+        sapStatus: `SAP S/4HANA · 工厂 ${plant ?? '-'} · 用途 ${h.bom_usage ?? '-'}`,
+        rowCount: Number(h.item_count ?? 0),
+        changedCount: 0,
+        openEcnCount,
+      };
+    });
+  } else {
+    bomSummaries = Object.values(seedBoms).map((bom) => {
+      const bomSaps = new Set(bom.rows.map((r) => r.sap));
+      const changedCount = bom.rows.filter((r) => r.diff !== 'same').length;
+      const openEcnCount = ecns.filter(
+        (e) =>
+          (e.status === '草稿' || e.status === '评审中' || e.status === '待推 SAP') &&
+          e.changes.some((c) => bomSaps.has(c.sap)),
+      ).length;
+      return {
+        id: bom.id,
+        dataSource: 'seed',
+        productName: bom.productName,
+        baseRev: bom.baseRev,
+        draftRev: bom.draftRev,
+        feishuProjId: bom.feishuProjId,
+        sapStatus: bom.sapStatus,
+        rowCount: bom.rows.length,
+        changedCount,
+        openEcnCount,
+      };
+    });
+  }
+
+  return { bomSummaries, defaultSapBom };
+}
+
+export async function getPlmBomOverview(db: Database): Promise<PlmBomOverviewResponse> {
+  const [headers, total] = await Promise.all([
+    queryTopSapLiveBomHeaders(db, 12),
+    isPostgresDb(db)
+      ? runPgSelect<{ total: number }>(db, `SELECT COUNT(*)::int AS total FROM rd_plm_bom_headers
+          WHERE COALESCE(data_source, 'sap_live') = 'sap_live'`).then((rows) => Number(rows[0]?.total ?? 0))
+      : db.getCollection('rd_plm_bom_headers')?.model.count() ?? 0,
+  ]);
+  const seedBoms = headers.length ? {} : await loadSeedBomsMap(db);
+  return { ...summarizeBoms(headers, seedBoms), totalBomHeaders: Number(total) };
+}
+
 export async function getPlmOverview(db: Database): Promise<PlmOverviewResponse> {
-  const [stats, seedBoms, ecns, recentJobRows] = await Promise.all([
+  const [stats, topSapHeaders, seedBoms, ecns, recentJobRows] = await Promise.all([
     computePlmAggregateStats(db),
+    queryTopSapLiveBomHeaders(db, 12),
     loadSeedBomsMap(db),
     loadAllEcns(db),
     db.getCollection('rd_plm_sap_jobs')!.model.findAll({
@@ -298,33 +392,15 @@ export async function getPlmOverview(db: Database): Promise<PlmOverviewResponse>
       limit: 10,
     }),
   ]);
-
-  const bomSummaries: PlmBomSummaryCard[] = Object.values(seedBoms).map((bom) => {
-    const bomSaps = new Set(bom.rows.map((r) => r.sap));
-    const changedCount = bom.rows.filter((r) => r.diff !== 'same').length;
-    const openEcnCount = ecns.filter(
-      (e) =>
-        (e.status === '草稿' || e.status === '评审中' || e.status === '待推 SAP') &&
-        e.changes.some((c) => bomSaps.has(c.sap)),
-    ).length;
-    return {
-      id: bom.id,
-      productName: bom.productName,
-      baseRev: bom.baseRev,
-      draftRev: bom.draftRev,
-      feishuProjId: bom.feishuProjId,
-      sapStatus: bom.sapStatus,
-      rowCount: bom.rows.length,
-      changedCount,
-      openEcnCount,
-    };
-  });
+  const { bomSummaries, defaultSapBom } = summarizeBoms(topSapHeaders, seedBoms, ecns);
 
   return {
     asOf: new Date().toISOString(),
     sourceStatus: 'postgres',
     counters: stats.counters,
     bomSummaries,
+    boms: bomSummaries,
+    defaultSapBom,
     cadCoverage: stats.cadCoverage,
     systemBoundaries: buildSystemBoundariesFromStats(stats, seedBoms),
     recentSapJobs: recentJobRows.map((r) => mapSapJobRow(toPlain(r))),

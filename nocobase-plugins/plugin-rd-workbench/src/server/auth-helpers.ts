@@ -1,5 +1,17 @@
+import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
+import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../shared/access-control/roles';
 import { constantTimeTokenEqual } from './pii-guard';
+
+export { WORKBENCH_WRITE_ALLOWED_ROLES };
+
+export const READONLY_ROLE_NAMES: ReadonlySet<string> = new Set([
+  'mcp_readonly',
+  'readonly',
+  'rd_viewer',
+  'viewer',
+  'anonymous',
+]);
 
 export interface WorkbenchActor {
   userId: string | null;
@@ -47,22 +59,134 @@ export function getQueryString(ctx: ActionContext, key: string): string | undefi
   return undefined;
 }
 
-export function extractRoleNames(ctx: ActionContext): string[] {
-  const roles = new Set<string>();
-  const currentRole = ctx.state?.currentRole;
-  if (typeof currentRole === 'string' && currentRole.trim()) {
-    roles.add(currentRole.trim());
+function normalizeRoleEntry(r: unknown): string {
+  if (typeof r === 'string') return r.trim();
+  if (r && typeof r === 'object') {
+    const obj = r as { name?: unknown; roleName?: unknown };
+    if (typeof obj.name === 'string' && obj.name.trim()) return obj.name.trim();
+    if (typeof obj.roleName === 'string' && obj.roleName.trim()) return obj.roleName.trim();
   }
-  const userRoles = ctx.state?.currentUser?.roles;
-  if (Array.isArray(userRoles)) {
-    for (const r of userRoles) {
-      if (typeof r === 'string' && r.trim()) roles.add(r.trim());
-      else if (r && typeof r === 'object' && typeof r.name === 'string' && r.name.trim()) {
-        roles.add(r.name.trim());
-      }
+  return '';
+}
+
+function normalizeRoleArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<string>();
+  for (const item of raw) {
+    const name = normalizeRoleEntry(item);
+    if (name) out.add(name);
+  }
+  return Array.from(out);
+}
+
+export interface ExtractRoleOptions {
+  /**
+   * When true, requires an explicit active-role signal (`ctx.state.currentRole`,
+   * `ctx.state.currentRoles`, or `X-Role` header). Contexts that only carry
+   * `currentUser.roles` without an active role fail closed (`[]`).
+   */
+  requireActiveRole?: boolean;
+}
+
+/**
+ * Extracts effective role names for the current request with strict narrow-only semantics:
+ * - Relies on middleware-verified role sets (`currentUser.roles` and/or NocoBase union-mode `currentRoles`).
+ * - Can ONLY narrow within the verified assigned/active role pool, NEVER escalate.
+ * - Supports NocoBase single-role mode, API Token role pinning, and `__union__` + `currentRoles` mode.
+ * - Fail-closed (`[]`) when role profile proof is missing, revoked (`roles: []`), or `X-Role` attempts
+ *   to escalate or widen outside the verified active role pool.
+ */
+export function extractRoleNames(
+  ctx: ActionContext,
+  options: ExtractRoleOptions = {},
+): string[] {
+  const requireActiveRole = options.requireActiveRole === true;
+  const user = ctx.state?.currentUser;
+  const hasExplicitUserRoles = Array.isArray(user?.roles);
+  const assignedRoles = new Set<string>(normalizeRoleArray(user?.roles));
+
+  const hasVerifiedCurrentRoles = Array.isArray(ctx.state?.currentRoles);
+  const verifiedCurrentRoles = normalizeRoleArray(ctx.state?.currentRoles);
+
+  const stateRole =
+    typeof ctx.state?.currentRole === 'string' ? ctx.state.currentRole.trim() : '';
+  const headerRole = getHeaderValue(ctx, 'x-role').trim();
+
+  if (hasExplicitUserRoles) {
+    if (assignedRoles.size === 0) {
+      return [];
     }
+
+    let activePool: string[];
+    if (stateRole === '__union__') {
+      // NocoBase union mode MUST carry middleware-verified `ctx.state.currentRoles`.
+      // Missing `currentRoles` fails closed ([]), never widening to all assigned roles.
+      activePool = hasVerifiedCurrentRoles
+        ? verifiedCurrentRoles.filter((r) => assignedRoles.has(r))
+        : [];
+    } else if (stateRole) {
+      if (hasVerifiedCurrentRoles) {
+        activePool =
+          assignedRoles.has(stateRole) && verifiedCurrentRoles.includes(stateRole)
+            ? [stateRole]
+            : [];
+      } else {
+        activePool = assignedRoles.has(stateRole) ? [stateRole] : [];
+      }
+    } else if (hasVerifiedCurrentRoles) {
+      activePool = verifiedCurrentRoles.filter((r) => assignedRoles.has(r));
+    } else if (requireActiveRole && !headerRole) {
+      // No active role signal on request context -> fail closed instead of granting all assigned roles.
+      return [];
+    } else {
+      activePool = Array.from(assignedRoles);
+    }
+
+    if (!headerRole) {
+      return activePool;
+    }
+    if (headerRole === '__union__') {
+      return stateRole === '__union__' ? activePool : [];
+    }
+    if (activePool.includes(headerRole)) {
+      return [headerRole];
+    }
+    // Allow explicit narrowing to a read-only role that the user genuinely owns
+    if (READONLY_ROLE_NAMES.has(headerRole) && assignedRoles.has(headerRole) && activePool.length > 0) {
+      return [headerRole];
+    }
+    return [];
   }
-  return Array.from(roles);
+
+  if (hasVerifiedCurrentRoles) {
+    if (verifiedCurrentRoles.length === 0) {
+      return [];
+    }
+    let activePool = verifiedCurrentRoles;
+    if (stateRole && stateRole !== '__union__') {
+      activePool = activePool.includes(stateRole) ? [stateRole] : [];
+    }
+    if (!headerRole) {
+      return activePool;
+    }
+    if (headerRole === '__union__') {
+      return stateRole === '__union__' ? activePool : [];
+    }
+    if (activePool.includes(headerRole)) {
+      return [headerRole];
+    }
+    if (
+      READONLY_ROLE_NAMES.has(headerRole) &&
+      verifiedCurrentRoles.includes(headerRole) &&
+      activePool.length > 0
+    ) {
+      return [headerRole];
+    }
+    return [];
+  }
+
+  // Missing both `currentUser.roles` and middleware-verified `currentRoles`: fail closed.
+  return [];
 }
 
 export function hasAnyRole(ctx: ActionContext, allowed: readonly string[]): boolean {
@@ -70,35 +194,58 @@ export function hasAnyRole(ctx: ActionContext, allowed: readonly string[]): bool
   return roles.some((role) => allowed.includes(role));
 }
 
-async function loadUserRolesFromDb(
+export async function loadUserRolesFromDb(
   ctx: ActionContext,
   userId: string | number,
 ): Promise<string[]> {
   const db = ctx.db;
-  if (!db || typeof db.getRepository !== 'function') return [];
+  if (!db) return [];
 
   const roles = new Set<string>();
 
-  try {
-    const rolesUsersRepo = db.getRepository('rolesUsers');
-    if (rolesUsersRepo && typeof rolesUsersRepo.find === 'function') {
-      const rows = await rolesUsersRepo.find({ filter: { userId } });
-      if (Array.isArray(rows)) {
-        for (const row of rows) {
-          const plain = typeof row?.toJSON === 'function' ? row.toJSON() : row;
-          const name =
-            (typeof plain?.roleName === 'string' && plain.roleName.trim()) ||
-            (typeof plain?.role_name === 'string' && plain.role_name.trim()) ||
-            '';
-          if (name) roles.add(name);
+  if (typeof db.getRepository === 'function') {
+    try {
+      const rolesUsersRepo = db.getRepository('rolesUsers');
+      if (rolesUsersRepo && typeof rolesUsersRepo.find === 'function') {
+        const rows = await rolesUsersRepo.find({ filter: { userId } });
+        if (Array.isArray(rows)) {
+          for (const row of rows) {
+            const plain = typeof row?.toJSON === 'function' ? row.toJSON() : row;
+            const name =
+              (typeof plain?.roleName === 'string' && plain.roleName.trim()) ||
+              (typeof plain?.role_name === 'string' && plain.role_name.trim()) ||
+              '';
+            if (name) roles.add(name);
+          }
         }
       }
+    } catch {
+      // Fall through
     }
-  } catch {
-    // Fall through to users repository lookup
   }
 
-  if (roles.size === 0) {
+  if (roles.size === 0 && typeof db.getCollection === 'function') {
+    try {
+      const rolesUsersCol = db.getCollection('rolesUsers');
+      if (rolesUsersCol?.model && typeof rolesUsersCol.model.findAll === 'function') {
+        const rows = await rolesUsersCol.model.findAll({ where: { userId } });
+        if (Array.isArray(rows)) {
+          for (const row of rows) {
+            const plain = typeof row?.toJSON === 'function' ? row.toJSON() : row;
+            const name =
+              (typeof plain?.roleName === 'string' && plain.roleName.trim()) ||
+              (typeof plain?.role_name === 'string' && plain.role_name.trim()) ||
+              '';
+            if (name) roles.add(name);
+          }
+        }
+      }
+    } catch {
+      // Fall through
+    }
+  }
+
+  if (roles.size === 0 && typeof db.getRepository === 'function') {
     try {
       const usersRepo = db.getRepository('users');
       if (usersRepo && typeof usersRepo.findOne === 'function') {
@@ -109,12 +256,7 @@ async function loadUserRolesFromDb(
         const plain = typeof userRecord?.toJSON === 'function' ? userRecord.toJSON() : userRecord;
         if (Array.isArray(plain?.roles)) {
           for (const r of plain.roles) {
-            const name =
-              typeof r === 'string'
-                ? r.trim()
-                : typeof r?.name === 'string'
-                  ? r.name.trim()
-                  : '';
+            const name = normalizeRoleEntry(r);
             if (name) roles.add(name);
           }
         }
@@ -125,6 +267,53 @@ async function loadUserRolesFromDb(
   }
 
   return Array.from(roles);
+}
+
+/**
+ * Resolves effective active roles for an authenticated request strictly from
+ * middleware-verified context (`currentRole` / `currentRoles` / `currentUser.roles`).
+ * - Never falls back to loading all assigned DB roles when the host context lacks
+ *   an effective active role (fail-closed `[]`), preventing accidental widening.
+ */
+export async function resolveEffectiveRoleNames(
+  ctx: ActionContext,
+  _db?: Database,
+): Promise<string[]> {
+  await hydrateNocoBaseAuthIfNeeded(ctx);
+  return extractRoleNames(ctx, { requireActiveRole: true });
+}
+
+/**
+ * Fail-closed write-permission guard for `loggedIn` workbench mutation actions.
+ * Blocks unauthenticated callers (401), read-only active roles such as `mcp_readonly` (403),
+ * forged `X-Role` headers (403), and missing/revoked role profiles (403) before any DB or disk write.
+ */
+export async function requireWorkbenchWriteAccess(
+  ctx: ActionContext,
+  db: Database,
+  actionLabel: string,
+  allowedRoles: readonly string[] = WORKBENCH_WRITE_ALLOWED_ROLES,
+): Promise<{ ok: true; actor: WorkbenchActor; roles: string[] } | { ok: false }> {
+  await hydrateNocoBaseAuthIfNeeded(ctx);
+  const user = ctx.state?.currentUser;
+  if (!user || typeof user !== 'object') {
+    sendError(ctx, 401, 'UNAUTHENTICATED', `请先登录研发工作台后再执行「${actionLabel}」`);
+    return { ok: false };
+  }
+
+  const roles = await resolveEffectiveRoleNames(ctx, db);
+  if (!roles.some((role) => allowedRoles.includes(role))) {
+    sendError(
+      ctx,
+      403,
+      'FORBIDDEN_WRITE_ROLE',
+      `当前激活角色无权执行「${actionLabel}」（只读角色或未授权角色已阻断）`,
+      { roles },
+    );
+    return { ok: false };
+  }
+
+  return { ok: true, actor: getActorFromContext(ctx), roles };
 }
 
 export async function hydrateNocoBaseAuthIfNeeded(ctx: ActionContext): Promise<void> {

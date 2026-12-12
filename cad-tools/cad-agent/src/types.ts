@@ -43,7 +43,12 @@ export interface PlmVaultFile {
 
 export interface PlmVaultFilesListResponse {
   total: number;
+  totalAll?: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
   items: PlmVaultFile[];
+  files?: PlmVaultFile[];
 }
 
 export interface PlmCadFileLockMeta {

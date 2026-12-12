@@ -97,14 +97,10 @@ export interface PlmPartsFilter {
 }
 
 export const DEFAULT_PRODUCT_TYPE_LABELS: Record<string, string> = {
-  '9001': '整机成品',
-  '9006': '自制半成品',
-  '9003': '外购组件',
-  '9004': '原料器件',
-  FERT: '成品 FERT',
-  HALB: '半成品 HALB',
-  ROH: '原材料 ROH',
-  HAWA: '贸易件 HAWA',
+  'FERT': '整机成品',
+  'HALB': '自制半成品',
+  'HAWA': '外购组件',
+  'ROH': '原料器件',
   OTHER: '其他',
 };
 
@@ -185,7 +181,7 @@ export interface PlmCadLockResponse {
 
 // ==================== P2-C: Smart Material Deduplication & Pre-Code Requests ====================
 
-export type PlmPartRequestProductType = '9001' | '9006' | '9003' | '9004';
+export type PlmPartRequestProductType = 'FERT' | 'HALB' | 'HAWA' | 'ROH';
 export type PlmPartRequestStatus = 'draft' | 'review' | 'approved' | 'rejected';
 
 export interface PlmSimilarPartHit {

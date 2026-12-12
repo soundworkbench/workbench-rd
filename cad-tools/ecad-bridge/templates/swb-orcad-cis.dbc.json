@@ -1,8 +1,8 @@
 {
-  "$schema": "https://soundworkbench.internal/schemas/orcad-cis-dbc.v1.json",
+  "$schema": "https://workbench.example.com/schemas/orcad-cis-dbc.v1.json",
   "schemaVersion": "1.0",
   "profileName": "SWB_PLM_ORCAD_CIS",
-  "description": "SoundWorkbench PLM 27,193+ SAP 物料主数据直连配置（Cadence OrCAD Capture CIS -> PostgreSQL ODBC -> public.v_plm_ecad_parts）",
+  "description": "SoundWorkbench PLM SAP 物料主数据直连配置（Cadence OrCAD Capture CIS -> PostgreSQL ODBC -> public.v_plm_ecad_parts）",
   "connection": {
     "driver": "PostgreSQL Unicode(x64)",
     "odbcDsn": "SWB_PLM_PG",
@@ -53,7 +53,7 @@
       "propertyType": "Normal",
       "transferToDesign": true,
       "visible": false,
-      "description": "SAP 物料类型（9001/9006/9003/9004）"
+      "description": "SAP 物料类型（FERT/HALB/HAWA/ROH）"
     },
     {
       "cisProperty": "Preferred Tier",

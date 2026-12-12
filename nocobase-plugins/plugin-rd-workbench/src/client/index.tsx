@@ -1,3 +1,29 @@
+import { CreateProjectWizard, TrGatePanel, EditableNodeDrawer } from './ipd';
+import { IntelIntakePanel } from './intel-intake';
+import { DualSourceSelectorPanel, PartDetailPage } from './part-selector';
+import { InsightRecommendationsPanel } from './insight-actions';
+import { GtmHubView } from './gtm';
+import { BomRollupPanel } from './bom-rollup';
+import { BomSubstitutePanel } from './bom-substitute';
+import { CapacityBaselinePanel } from './capacity-baseline';
+import { EscalationCenterPanel } from './collab-ops';
+import { CommercialLoopPanel } from './commercial-loop';
+import { DraftEbomEditorView } from './draft-ebom';
+import { DrawingDiffWorkbench } from './drawing-diff';
+import { EcnImpactPanel } from './ecn-impact';
+import { TasksWbsView } from './ipd-ops';
+import { CommandPaletteModal } from './power-ux';
+import { WorkboxView } from './workbox';
+import { ParametricSearchPanel } from './parametric-lib';
+import { DfmeaSection } from './dfmea-lab';
+import { FirmwareBomPanel } from './firmware-bom';
+import { DocRmaPilotPanel } from './doc-rma-pilot';
+import { DrawingPackagesView } from './drawing-pkg';
+import { PartEngineeringEditor } from './part-master';
+import { LabMetricsSection } from './dfmea-lab';
+import { TimesheetView } from './ipd-ops';
+import { CbbTrlScorePanel } from './cbb-trl-score';
+import { QualityBulkImportModal } from './wave2-ops';
 import React from 'react';
 import { Plugin } from '@nocobase/client';
 import { Button, Tooltip } from 'antd';
@@ -92,6 +118,35 @@ export class PluginRdWorkbenchClient extends Plugin {
     // 2. Register embeddable NocoBase UI components
     if (this.app && typeof this.app.addComponents === 'function') {
       this.app.addComponents({
+        RdCreateProjectWizard: CreateProjectWizard,
+        RdTrGatePanel: TrGatePanel,
+        RdEditableNodeDrawer: EditableNodeDrawer,
+        RdIntelIntakePanel: IntelIntakePanel,
+        RdDualSourceSelectorPanel: DualSourceSelectorPanel,
+        RdPartDetailPage: PartDetailPage,
+        RdInsightRecommendationsPanel: InsightRecommendationsPanel,
+        RdGtmHubView: GtmHubView,
+        RdCbbTrlScorePanel: CbbTrlScorePanel,
+        RdQualityBulkImportModal: QualityBulkImportModal,
+        RdBomRollupPanel: BomRollupPanel,
+        RdBomSubstitutePanel: BomSubstitutePanel,
+        RdCapacityBaselinePanel: CapacityBaselinePanel,
+        RdEscalationCenterPanel: EscalationCenterPanel,
+        RdCommercialLoopPanel: CommercialLoopPanel,
+        RdDraftEbomEditorView: DraftEbomEditorView,
+        RdDrawingDiffWorkbench: DrawingDiffWorkbench,
+        RdEcnImpactPanel: EcnImpactPanel,
+        RdTasksWbsView: TasksWbsView,
+        RdCommandPaletteModal: CommandPaletteModal,
+        RdWorkboxView: WorkboxView,
+        RdParametricSearchPanel: ParametricSearchPanel,
+        RdDfmeaSection: DfmeaSection,
+        RdFirmwareBomPanel: FirmwareBomPanel,
+        RdDocRmaPilotPanel: DocRmaPilotPanel,
+        RdDrawingPackagesView: DrawingPackagesView,
+        RdPartEngineeringEditor: PartEngineeringEditor,
+        RdLabMetricsSection: LabMetricsSection,
+        RdTimesheetView: TimesheetView,
         RdWorkbenchBlock,
         RdRoadmapBlock,
         RdFlowBlock,

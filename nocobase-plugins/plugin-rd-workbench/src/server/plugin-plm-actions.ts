@@ -1,8 +1,8 @@
 import type { Database } from '@nocobase/database';
 import {
-  getActorFromContext,
   getQueryString,
   getRequestBody,
+  requireWorkbenchWriteAccess,
   sendError,
 } from './auth-helpers';
 import {
@@ -26,6 +26,7 @@ import {
   EcnTransitionInputSchema,
   getBom,
   getPartDetail,
+  getPlmBomOverview,
   getPlmOverview,
   getSapSyncQueue,
   getWhereUsed,
@@ -50,7 +51,10 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
         // ---- PLM Actions ----
         plmOverview: async (ctx, next) => {
           try {
-            sendJson(ctx, await getPlmOverview(db));
+            const overview = getQueryString(ctx, 'scope') === 'bom'
+              ? await getPlmBomOverview(db)
+              : await getPlmOverview(db);
+            sendJson(ctx, overview);
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -97,9 +101,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmCreatePart: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '新建 PLM 物料主数据');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const part = await createPart(db, body, actor);
+            const part = await createPart(db, body, auth.actor);
             sendJson(ctx, { ok: true, part }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -109,13 +117,17 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmUpdatePart: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '更新 PLM 物料主数据');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             const sap = String(
               body.sap ?? getQueryString(ctx, 'sap') ?? ctx.action?.params?.filterByTk ?? '',
             );
             const { sap: _s, ...patch } = body;
-            const actor = getActorFromContext(ctx);
-            const part = await updatePart(db, sap, patch, actor);
+            const part = await updatePart(db, sap, patch, auth.actor);
             sendJson(ctx, { ok: true, part });
           } catch (err) {
             handleActionError(ctx, err);
@@ -161,7 +173,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
             const productId = String(
               getQueryString(ctx, 'productId') ??
                 ctx.action?.params?.filterByTk ??
-                (bomKey ? '' : 'DemoDevice-X1'),
+                '',
             );
             const plant = getQueryString(ctx, 'plant');
             const maxDepth = parseOptionalInt(getQueryString(ctx, 'maxDepth'));
@@ -178,7 +190,7 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
             const productId = String(
               getQueryString(ctx, 'productId') ??
                 ctx.action?.params?.filterByTk ??
-                (bomKey ? '' : 'DemoDevice-X1'),
+                '',
             );
             const plant = getQueryString(ctx, 'plant');
             const maxDepth = parseOptionalInt(getQueryString(ctx, 'maxDepth'));
@@ -207,9 +219,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmCreateEcn: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '发起工程变更单 ECN');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const ecn = await createEcn(db, body, actor);
+            const ecn = await createEcn(db, body, auth.actor);
             sendJson(ctx, { ok: true, ecn }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -219,6 +235,11 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmTransitionEcn: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '流转工程变更单 ECN');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
             const id = String(
               body.id ??
@@ -239,14 +260,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
               await next();
               return;
             }
-            const actor = getActorFromContext(ctx);
             sendJson(
               ctx,
               await transitionEcn(
                 db,
                 id,
                 parsed.data.action,
-                actor,
+                auth.actor,
                 parsed.data.comment,
                 Date.now(),
                 parsed.data.overrideReason,
@@ -260,9 +280,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmCadLock: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, 'CAD 图档检出/检入锁定');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await toggleCadLock(db, body, actor));
+            sendJson(ctx, await toggleCadLock(db, body, auth.actor));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -274,12 +298,19 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
             const method = (ctx.request?.method ?? 'GET').toUpperCase();
             if (method === 'GET') {
               sendJson(ctx, await getSapSyncQueue(db));
-            } else {
+            } else if (method === 'POST') {
+              const auth = await requireWorkbenchWriteAccess(ctx, db, '触发 SAP 预检/抛转队列');
+              if (!auth.ok) {
+                await next();
+                return;
+              }
               const body = getRequestBody(ctx);
-              const actor = getActorFromContext(ctx);
-              const result = await runSapDryRunAndQueue(db, body, actor);
+              const result = await runSapDryRunAndQueue(db, body, auth.actor);
               const status = !result.validationPassed && body.mode === 'queue' ? 422 : 200;
               sendJson(ctx, result, status);
+            } else {
+              ctx.set?.('Allow', 'GET, POST');
+              sendError(ctx, 405, 'METHOD_NOT_ALLOWED', 'plmSapSync 仅支持 GET 和 POST');
             }
           } catch (err) {
             handleActionError(ctx, err);
@@ -321,9 +352,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmPartRequestCreate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '发起新料申请');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const request = await createPartRequest(db, body, actor);
+            const request = await createPartRequest(db, body, auth.actor);
             sendJson(ctx, { ok: true, request }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -333,9 +368,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmPartRequestReview: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '审批新料申请');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await reviewPartRequest(db, body, actor));
+            sendJson(ctx, await reviewPartRequest(db, body, auth.actor));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -349,6 +388,8 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
               ctx,
               await listBomBaselines(db, {
                 productId: getQueryString(ctx, 'productId'),
+                plant: getQueryString(ctx, 'plant'),
+                bomKey: getQueryString(ctx, 'bomKey'),
                 material: getQueryString(ctx, 'material'),
                 stageTag: getQueryString(ctx, 'stageTag'),
               }),
@@ -361,9 +402,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmBaselineFreeze: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '冻结 BOM 基线');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const baseline = await freezeBomBaseline(db, body, actor);
+            const baseline = await freezeBomBaseline(db, body, auth.actor);
             sendJson(ctx, { ok: true, baseline }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -401,9 +446,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmEcrCreate: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '发起工程变更申请 ECR');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            const ecr = await createEcr(db, body, actor);
+            const ecr = await createEcr(db, body, auth.actor);
             sendJson(ctx, { ok: true, ecr }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -413,9 +462,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmEcrTransition: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, '流转工程变更申请 ECR');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await transitionEcr(db, body, actor));
+            sendJson(ctx, await transitionEcr(db, body, auth.actor));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -424,9 +477,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmEcnSignoff: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, 'ECN CCB 部门会签');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await signoffEcnCcb(db, body, actor));
+            sendJson(ctx, await signoffEcnCcb(db, body, auth.actor));
           } catch (err) {
             handleActionError(ctx, err);
           }
@@ -435,9 +492,13 @@ export function createPlmCoreActions(db: Database): Record<string, ResourcerActi
 
         plmEcnVerifyClose: async (ctx, next) => {
           try {
+            const auth = await requireWorkbenchWriteAccess(ctx, db, 'ECN 生效批次核验闭环');
+            if (!auth.ok) {
+              await next();
+              return;
+            }
             const body = getRequestBody(ctx);
-            const actor = getActorFromContext(ctx);
-            sendJson(ctx, await verifyCloseEcn(db, body, actor));
+            sendJson(ctx, await verifyCloseEcn(db, body, auth.actor));
           } catch (err) {
             handleActionError(ctx, err);
           }

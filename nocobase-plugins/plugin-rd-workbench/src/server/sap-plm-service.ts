@@ -164,16 +164,12 @@ function toPlain<T = Record<string, any>>(row: any): T {
 
 function inferToolFromProductType(productType?: string): PlmCadTool {
   const pt = (productType ?? '').trim().toUpperCase();
-  if (pt === 'FERT' || pt === 'HALB' || pt === '9001' || pt === '9006') return 'SolidWorks';
+  if (pt === 'FERT' || pt === 'HALB') return 'SolidWorks';
   return '采购标准件';
 }
 
 function inferCategoryFromProductType(productType?: string): string {
   const pt = (productType ?? '').trim().toUpperCase();
-  if (pt === '9001') return '整机成品';
-  if (pt === '9006') return '自制半成品';
-  if (pt === '9003') return '外购组件';
-  if (pt === '9004') return '原料器件';
   if (pt === 'FERT') return '成品';
   if (pt === 'HALB') return '半成品';
   if (pt === 'ROH') return '原材料';
