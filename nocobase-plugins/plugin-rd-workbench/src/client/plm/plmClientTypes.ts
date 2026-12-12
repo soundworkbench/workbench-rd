@@ -22,38 +22,6 @@ export function getSapTypeMeta(productType?: string): {
 } | null {
   const code = (productType ?? '').trim().toUpperCase();
   if (!code) return null;
-  if (code === '9001') {
-    return {
-      code,
-      shortLabel: '整机成品',
-      label: '9001 整机成品',
-      className: 'plm-sap-type plm-sap-type--fert',
-    };
-  }
-  if (code === '9006') {
-    return {
-      code,
-      shortLabel: '自制半成品',
-      label: '9006 自制半成品',
-      className: 'plm-sap-type plm-sap-type--halb',
-    };
-  }
-  if (code === '9003') {
-    return {
-      code,
-      shortLabel: '外购组件',
-      label: '9003 外购组件',
-      className: 'plm-sap-type plm-sap-type--hawa',
-    };
-  }
-  if (code === '9004') {
-    return {
-      code,
-      shortLabel: '原料器件',
-      label: '9004 原料器件',
-      className: 'plm-sap-type plm-sap-type--roh',
-    };
-  }
   if (code === 'FERT') {
     return {
       code,

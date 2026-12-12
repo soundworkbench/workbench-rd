@@ -1,3 +1,5 @@
+import { registerRdShellDomain } from './shell-registration';
+import { registerEngineering, ensureEngineering, engineeringActions } from './engineering';
 import { Plugin } from '@nocobase/server';
 import {
   getActorFromContext,
@@ -103,6 +105,12 @@ const TOKEN_OR_ROLE_ACTIONS = [
 ];
 
 export class PluginRdWorkbenchServer extends Plugin {
+  private unregisterShell?: () => void;
+
+  private attachShell() {
+    this.unregisterShell ??= registerRdShellDomain(this.app.resourceManager, this.db);
+  }
+
   private bootstrapInFlight: Promise<void> | null = null;
 
   private async runIdempotentBootstrap(): Promise<void> {
@@ -111,6 +119,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     }
     const run = (async () => {
       await ensurePlmScaleIndexes(this.db, this.app.log);
+      await ensureEngineering(this.db);
       await seedWorkbenchCollections(this.db, this.app.log);
     })();
     this.bootstrapInFlight = run;
@@ -132,6 +141,10 @@ export class PluginRdWorkbenchServer extends Plugin {
     for (const collectionDef of RD_WORKBENCH_COLLECTIONS) {
       this.db.collection(collectionDef);
     }
+
+    registerEngineering(this.db);
+    this.attachShell();
+    const engineering = engineeringActions(this.db, [...LOGGED_IN_ACTIONS, ...TOKEN_OR_ROLE_ACTIONS]);
 
     // 2. Define resourcer resource `rdWorkbench` with all IPD + Planning + PLM + Sync + Hub actions
     this.app.resourcer.define({
@@ -294,6 +307,7 @@ export class PluginRdWorkbenchServer extends Plugin {
           await next();
         },
 
+        ...engineering,
         ...createPlmCoreActions(this.db),
         ...createPlmVaultAndP3Actions(this.db),
 
@@ -330,7 +344,7 @@ export class PluginRdWorkbenchServer extends Plugin {
 
     // 3. ACL: allow loggedIn users for workbench actions; allow public entry for token/role-guarded sync & hubSummary
     // (their handlers enforce strict role check OR timing-safe Bearer token validation!).
-    this.app.acl.allow('rdWorkbench', LOGGED_IN_ACTIONS, 'loggedIn');
+    this.app.acl.allow('rdWorkbench', [...LOGGED_IN_ACTIONS, ...Object.keys(engineering)], 'loggedIn');
     this.app.acl.allow('rdWorkbench', TOKEN_OR_ROLE_ACTIONS, 'public');
 
     // 4. Container restart / hot-upgrade hook: ensure scale indexes & idempotent upgrade seeds run on app afterStart
@@ -353,6 +367,7 @@ export class PluginRdWorkbenchServer extends Plugin {
   }
 
   async afterEnable(): Promise<void> {
+    this.attachShell();
     await this.runIdempotentBootstrap();
   }
 
@@ -364,9 +379,12 @@ export class PluginRdWorkbenchServer extends Plugin {
     await this.runIdempotentBootstrap();
   }
 
-  async afterDisable(): Promise<void> {}
+  async afterDisable(): Promise<void> {
+    this.unregisterShell?.();
+    this.unregisterShell = undefined;
+  }
 
-  async remove(): Promise<void> {}
+  async remove(): Promise<void> { await this.afterDisable(); }
 }
 
 export default PluginRdWorkbenchServer;

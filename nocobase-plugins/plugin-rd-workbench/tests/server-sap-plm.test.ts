@@ -265,7 +265,7 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
   });
 
   it('creates all 15 scale indexes idempotently and sets withoutDataWrapping=true on every action', async () => {
-    expect(db._collections.size).toBe(18);
+    expect(db._collections.size).toBe(76);
     expect(db._collections.has('rd_plm_bom_headers')).toBe(true);
     for (const stmt of RD_PLM_SCALE_INDEX_STATEMENTS) {
       expect(db._executedSqls).toContain(stmt);
@@ -274,7 +274,7 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
     // Verify plmBom & plmBomDiff preserve { bom, rows, diffSummary } intact
     const bomRes = await app.invokeAction('plmBom', {
       query: { productId: 'DemoDevice-X1' },
-      user: { id: 1, nickname: 'Jason' },
+      user: { id: 1, nickname: '开发工程师' },
     });
     expect(bomRes.status).toBe(200);
     expect(bomRes.withoutDataWrapping).toBe(true);
@@ -284,7 +284,7 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
 
     const diffRes = await app.invokeAction('plmBomDiff', {
       query: { productId: 'DemoDevice-X1' },
-      user: { id: 1, nickname: 'Jason' },
+      user: { id: 1, nickname: '开发工程师' },
     });
     expect(diffRes.status).toBe(200);
     expect(diffRes.withoutDataWrapping).toBe(true);
@@ -505,7 +505,7 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
         mode: 'parts_batch',
         syncRunId: 'sap-tree-1',
         items: [
-          { sapCode: 'FERT-9000', name: 'CRY9000 旗舰声学相机', productType: 'FERT', baseUnit: 'EA', plants: ['1000'] },
+          { sapCode: 'FERT-9000', name: 'DEMO-X3 测试整机', productType: 'FERT', baseUnit: 'EA', plants: ['1000'] },
           { sapCode: 'HALB-9100', name: '阵列采集总成', productType: 'HALB', baseUnit: 'EA', plants: ['1000'] },
           { sapCode: 'HALB-9200', name: '前端声学子板', productType: 'HALB', baseUnit: 'EA', plants: ['1000'] },
           { sapCode: 'ROH-9300', name: '数字 MEMS 麦克风芯片', productType: 'ROH', baseUnit: 'PCS', plants: ['1000'] },
@@ -559,13 +559,15 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
     expect(finRes.body.stats.sapLiveParts).toBe(4);
     expect(finRes.body.stats.totalBomHeaders).toBe(3);
 
-    // 2. plmBomSearch finds BOTH curated seed EBOMs and SAP live BOM headers
+    // 2. plmBomSearch separates demonstration data from synchronized BOMs
     const allBoms = await app.invokeAction('plmBomSearch', {
       query: { page: '1', pageSize: '20' },
       user: { id: 1 },
     });
     expect(allBoms.status).toBe(200);
-    expect(allBoms.body.items.some((b: any) => b.id === 'DemoDevice-X1' && b.dataSource === 'seed')).toBe(true);
+    expect(allBoms.body.items.some((b: any) => b.dataSource === 'seed')).toBe(false);
+    const demos = await app.invokeAction('plmBomSearch', { query: { dataSource: 'seed' }, user: { id: 1 } });
+    expect(demos.body.items.some((b: any) => b.id === 'DemoDevice-X1' && b.dataSource === 'seed')).toBe(true);
     expect(allBoms.body.items.some((b: any) => b.material === 'FERT-9000' && b.dataSource === 'sap_live')).toBe(true);
 
     const sapOnlyBoms = await app.invokeAction('plmBomSearch', {
@@ -629,7 +631,7 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
     expect(wu.body.topLevelProducts).toEqual([
       {
         material: 'FERT-9000',
-        name: 'CRY9000 旗舰声学相机',
+        name: 'DEMO-X3 测试整机',
         productType: 'FERT',
         plant: '1000',
       },

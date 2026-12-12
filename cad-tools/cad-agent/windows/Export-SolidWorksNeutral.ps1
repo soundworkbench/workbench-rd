@@ -10,9 +10,9 @@
     `swb-cad-agent checkin --step <file> --pdf <file>`.
 
 .EXAMPLE
-    .\Export-SolidWorksNeutral.ps1 -ModelPath "C:\Work\101-ASM-2730\DemoDevice-X1_Housing.sldasm" `
-        -DrawingPath "C:\Work\101-ASM-2730\DemoDevice-X1_Housing.slddrw" `
-        -OutDir "C:\Work\101-ASM-2730\staging"
+    .\Export-SolidWorksNeutral.ps1 -ModelPath "C:\Work\101-ASM-X1\DemoDevice-X1_Housing.sldasm" `
+        -DrawingPath "C:\Work\101-ASM-X1\DemoDevice-X1_Housing.slddrw" `
+        -OutDir "C:\Work\101-ASM-X1\staging"
 #>
 
 [CmdletBinding()]

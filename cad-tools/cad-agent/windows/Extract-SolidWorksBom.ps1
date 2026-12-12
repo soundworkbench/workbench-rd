@@ -14,8 +14,8 @@
 
 .EXAMPLE
     $env:SW_DM_LICENSE_KEY = "<your-sw-dm-license-key>"
-    .\Extract-SolidWorksBom.ps1 -InputPath "C:\Work\101-ASM-2730\DemoDevice-X1_Housing.sldasm" `
-        -OutputJson "C:\Work\101-ASM-2730\bom_manifest.json"
+    .\Extract-SolidWorksBom.ps1 -InputPath "C:\Work\101-ASM-X1\DemoDevice-X1_Housing.sldasm" `
+        -OutputJson "C:\Work\101-ASM-X1\bom_manifest.json"
 #>
 
 [CmdletBinding()]

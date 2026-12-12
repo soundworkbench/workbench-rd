@@ -22,10 +22,10 @@ export interface PlmPartRequestDrawerProps {
 }
 
 const PRODUCT_TYPE_OPTIONS: Array<{ value: PlmPartRequestProductType; label: string }> = [
-  { value: '9001', label: '9001 整机成品' },
-  { value: '9006', label: '9006 自制半成品' },
-  { value: '9003', label: '9003 外购组件' },
-  { value: '9004', label: '9004 原料器件' },
+  { value: 'FERT', label: 'FERT 整机成品' },
+  { value: 'HALB', label: 'HALB 自制半成品' },
+  { value: 'HAWA', label: 'HAWA 外购组件' },
+  { value: 'ROH', label: 'ROH 原料器件' },
 ];
 
 const REUSE_OPTIONS: PlmReuseLevel[] = ['CBB 复用', '优选标准件', '专用件'];
@@ -63,7 +63,7 @@ export function PlmPartRequestDrawer({
   const [subTab, setSubTab] = useState<'create' | 'list'>('create');
 
   // Form state
-  const [productType, setProductType] = useState<PlmPartRequestProductType>('9004');
+  const [productType, setProductType] = useState<PlmPartRequestProductType>('ROH');
   const [proposedName, setProposedName] = useState('');
   const [spec, setSpec] = useState('');
   const [productGroup, setProductGroup] = useState('');
@@ -104,7 +104,7 @@ export function PlmPartRequestDrawer({
     void loadRequests();
   }, [loadRequests]);
 
-  // Debounced similarity lookup across 27,186 SAP materials
+  // Debounced similarity lookup across SAP materials
   useEffect(() => {
     const q = `${proposedName} ${spec}`.trim();
     if (q.length < 2) {
@@ -274,7 +274,7 @@ export function PlmPartRequestDrawer({
           </div>
 
           <div className="plm-field">
-            <label htmlFor="plmReqSpec">关键规格参数（自动检索 27,186 条 SAP 主数据查重）</label>
+            <label htmlFor="plmReqSpec">关键规格参数（自动检索 SAP 主数据查重）</label>
             <input
               id="plmReqSpec"
               className="plm-input"

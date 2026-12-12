@@ -37,7 +37,7 @@ UserWhereText=lifecycle <> '已停用'
 Key=ipn
 SymbolsLookup=
 FootprintsLookup=
-Description=SoundWorkbench PLM 27,193+ SAP Parts (Read-Only ECAD View)
+Description=SoundWorkbench PLM SAP Parts (Read-Only ECAD View)
 
 [FieldMap1]
 FieldName=public.v_plm_ecad_parts.ipn

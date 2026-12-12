@@ -15,7 +15,7 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
 
   beforeEach(async () => {
     mockServer = await startMockPlmServer();
-    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'swb-cad-agent-test-'));
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'soundworkbench-cad-agent-test-'));
     const client = new PlmClient(mockServer.baseUrl, mockServer.expectedToken);
     manager = new CadWorkspaceManager(tmpDir, client, 'SolidWorks');
   });
@@ -28,7 +28,7 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
   it('executes full init -> pull(0444) -> checkout(0644) -> modify -> checkin(upload+STEP+PDF+BOM+unlock+0444)', async () => {
     const initialContent = Buffer.from('SOLIDWORKS-SLDASM-REV-A1-BINARY-DATA');
     mockServer.seedVaultFile({
-      sapCode: '101-ASM-2730',
+      sapCode: '101-ASM-X1',
       fileName: 'DemoDevice-X1_Housing.sldasm',
       fileCategory: 'native_cad',
       cadTool: 'SolidWorks',
@@ -43,12 +43,12 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
     expect(savedConfig).not.toContain(mockServer.expectedToken);
 
     // 2. pull -> downloads file and enforces OS read-only (0444)
-    const pullRes = await manager.pull({ sapCode: '101-ASM-2730' });
+    const pullRes = await manager.pull({ sapCode: '101-ASM-X1' });
     expect(pullRes.total).toBe(1);
     expect(pullRes.items[0]?.action).toBe('downloaded');
     expect(pullRes.items[0]?.readOnly).toBe(true);
 
-    const localFile = path.join(tmpDir, '101-ASM-2730', 'DemoDevice-X1_Housing.sldasm');
+    const localFile = path.join(tmpDir, '101-ASM-X1', 'DemoDevice-X1_Housing.sldasm');
     expect(isFileReadOnly(localFile)).toBe(true);
 
     // Verify status detects controlled + read-only + clean
@@ -59,7 +59,7 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
     expect(statusAfterPull.dirtyCount).toBe(0);
 
     // 3. checkout -> acquires remote FOR UPDATE lock and flips local file writable (0644)
-    const checkoutRes = await manager.checkout('101-ASM-2730', 'DemoDevice-X1_Housing.sldasm', '修改壳体筋位');
+    const checkoutRes = await manager.checkout('101-ASM-X1', 'DemoDevice-X1_Housing.sldasm', '修改壳体筋位');
     expect(checkoutRes.lockResult.file.lockState).toBe('checked_out');
     expect(checkoutRes.readOnly).toBe(false);
     expect(isFileReadOnly(localFile)).toBe(false);
@@ -87,16 +87,16 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
       JSON.stringify({
         schema: 'soundworkbench.cad.bom_manifest.v1',
         sourceTool: 'SolidWorks',
-        parentSapCode: '101-ASM-2730',
+        parentSapCode: '101-ASM-X1',
         items: [
-          { sapCode: '9006-HSG-001', name: '压铸铝合金前壳体', qty: 1, unit: 'EA' },
-          { sapCode: '9004-SCR-M3', name: '不锈钢防松螺钉 M3x8', qty: 4, unit: 'EA' },
+          { sapCode: 'HALB-HSG-001', name: '压铸铝合金前壳体', qty: 1, unit: 'EA' },
+          { sapCode: 'ROH-SCR-M3', name: '不锈钢防松螺钉 M3x8', qty: 4, unit: 'EA' },
         ],
       }),
     );
 
     // 5. checkin -> uploads native + STEP + PDF, reconciles BOM, releases lock, restores 0444 read-only
-    const checkinRes = await manager.checkin('101-ASM-2730', 'DemoDevice-X1_Housing.sldasm', {
+    const checkinRes = await manager.checkin('101-ASM-X1', 'DemoDevice-X1_Housing.sldasm', {
       version: 'B.1',
       stepPath: stepFile,
       pdfPath: pdfFile,
@@ -129,7 +129,7 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
 
   it('handles 409 CAD_LOCK_CONFLICT strictly without unlocking local 0444 read-only file', async () => {
     mockServer.seedVaultFile({
-      sapCode: '101-ASM-2730',
+      sapCode: '101-ASM-X1',
       fileName: 'DemoDevice-X1_Shell.prt',
       fileCategory: 'native_cad',
       cadTool: 'UG',
@@ -139,13 +139,13 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
     });
 
     manager.init();
-    await manager.pull({ sapCode: '101-ASM-2730' });
-    const localFile = path.join(tmpDir, '101-ASM-2730', 'DemoDevice-X1_Shell.prt');
+    await manager.pull({ sapCode: '101-ASM-X1' });
+    const localFile = path.join(tmpDir, '101-ASM-X1', 'DemoDevice-X1_Shell.prt');
     expect(isFileReadOnly(localFile)).toBe(true);
 
     let caught: unknown = null;
     try {
-      await manager.checkout('101-ASM-2730', 'DemoDevice-X1_Shell.prt');
+      await manager.checkout('101-ASM-X1', 'DemoDevice-X1_Shell.prt');
     } catch (err) {
       caught = err;
     }
@@ -255,7 +255,7 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
 
   it('blocks arbitrary filesystem & symlink escape paths in HTTP POST /api/checkin', async () => {
     mockServer.seedVaultFile({
-      sapCode: '101-ASM-2730',
+      sapCode: '101-ASM-X1',
       fileName: 'DemoDevice-X1_Housing.sldasm',
       fileCategory: 'native_cad',
       cadTool: 'SolidWorks',
@@ -263,8 +263,8 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
       content: Buffer.from('INITIAL-ASM'),
     });
     manager.init();
-    await manager.pull({ sapCode: '101-ASM-2730' });
-    await manager.checkout('101-ASM-2730', 'DemoDevice-X1_Housing.sldasm');
+    await manager.pull({ sapCode: '101-ASM-X1' });
+    await manager.checkout('101-ASM-X1', 'DemoDevice-X1_Housing.sldasm');
 
     // Create sensitive file OUTSIDE managed workspace + symlink INSIDE workspace pointing outside
     const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'soundworkbench-outside-'));
@@ -280,7 +280,7 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: ui.url },
         body: JSON.stringify({
-          sapCode: '101-ASM-2730',
+          sapCode: '101-ASM-X1',
           fileName: 'DemoDevice-X1_Housing.sldasm',
           pdfPath: outsidePdf,
         }),
@@ -294,7 +294,7 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: ui.url },
         body: JSON.stringify({
-          sapCode: '101-ASM-2730',
+          sapCode: '101-ASM-X1',
           fileName: 'DemoDevice-X1_Housing.sldasm',
           pdfPath: 'escape-link.pdf',
         }),
@@ -310,7 +310,7 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
 
   it('prevents orphan vault uploads on checkin without lock and blocks managed path symlinks', async () => {
     mockServer.seedVaultFile({
-      sapCode: '101-ASM-2730',
+      sapCode: '101-ASM-X1',
       fileName: 'DemoDevice-X1_Bracket.sldprt',
       fileCategory: 'native_cad',
       cadTool: 'SolidWorks',
@@ -318,10 +318,10 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
       content: Buffer.from('BRACKET-V1'),
     });
     manager.init();
-    await manager.pull({ sapCode: '101-ASM-2730' });
+    await manager.pull({ sapCode: '101-ASM-X1' });
 
     // Attempt checkin without checkout -> must fail 409 BEFORE any vault upload!
-    await expect(manager.checkin('101-ASM-2730', 'DemoDevice-X1_Bracket.sldprt')).rejects.toMatchObject({
+    await expect(manager.checkin('101-ASM-X1', 'DemoDevice-X1_Bracket.sldprt')).rejects.toMatchObject({
       status: 409,
       code: 'CAD_NOT_CHECKED_OUT',
     });
@@ -339,5 +339,43 @@ describe('CadWorkspaceManager End-to-End Lifecycle & OS Read-Only Guard', () => 
     } finally {
       rmSync(outsideTarget, { force: true });
     }
+  });
+
+  it('paginates beyond 50 vault files for both CAD pull and check-in SHA-256 deduplication (P1-1)', async () => {
+    // Seed target file FIRST so it lands at index 64 (page 2 when server returns 50 rows/page)
+    const targetBuf = Buffer.from('DEEP-PAGE-TARGET-CAD-BYTES-V65');
+    mockServer.seedVaultFile({
+      sapCode: '101-DEEP-50',
+      fileName: 'DeepPage_Target.sldprt',
+      fileCategory: 'native_cad',
+      cadTool: 'SolidWorks',
+      version: 'A.1',
+      content: targetBuf,
+    });
+    // Seed 64 newer files on the same sapCode so DeepPage_Target sits past the first 50 rows
+    for (let i = 1; i <= 64; i++) {
+      mockServer.seedVaultFile({
+        sapCode: '101-DEEP-50',
+        fileName: `Filler_${String(i).padStart(3, '0')}.sldprt`,
+        fileCategory: 'native_cad',
+        cadTool: 'SolidWorks',
+        version: 'A.1',
+        content: Buffer.from(`FILLER-${i}`),
+      });
+    }
+
+    manager.init();
+
+    // 1. Pull ALL 65 files for sapCode (must fetch page 1 + page 2 and include DeepPage_Target!)
+    const pullRes = await manager.pull({ sapCode: '101-DEEP-50' });
+    expect(pullRes.total).toBe(65);
+    expect(pullRes.items.some((i) => i.fileName === 'DeepPage_Target.sldprt')).toBe(true);
+
+    // 2. Check out DeepPage_Target without modifying bytes, then check in:
+    //    check-in must paginate all 65 existing files, match SHA-256 on row #65, and skip duplicate upload!
+    await manager.checkout('101-DEEP-50', 'DeepPage_Target.sldprt');
+    const checkinRes = await manager.checkin('101-DEEP-50', 'DeepPage_Target.sldprt');
+    expect(checkinRes.nativeUpload.status).toBe('skipped_duplicate');
+    expect(mockServer.uploadCalls).toHaveLength(0);
   });
 });

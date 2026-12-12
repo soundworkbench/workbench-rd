@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // ==================== Zod Schemas ====================
 
-const PartRequestProductTypeSchema = z.enum(['9001', '9006', '9003', '9004']);
+const PartRequestProductTypeSchema = z.enum(['FERT', 'HALB', 'HAWA', 'ROH']);
 const ReuseGradeSchema = z.enum(['CBB 复用', '优选标准件', '专用件']);
 const BaselineStageTagSchema = z.enum(['EVT', 'DVT', 'PVT', 'MP']);
 const EcrReasonTypeSchema = z.enum(['降本', '品质整改', '供应替代', '客户定制', '工艺优化']);

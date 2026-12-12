@@ -69,6 +69,11 @@ export interface PlmBomDiffSummary {
 
 export interface PlmBomSummaryCard {
   id: string;
+  bomKey?: string;
+  material?: string;
+  plant?: string;
+  productType?: string;
+  dataSource?: PlmDataSource;
   productName: string;
   baseRev: string;
   draftRev: string;
@@ -232,6 +237,8 @@ export interface PlmBaselineFreezeInput {
 export type PlmBaselineDiffStatus = 'added' | 'removed' | 'qty_changed' | 'rev_changed' | 'same';
 
 export interface PlmBaselineDiffRow {
+  itemNo?: string;
+  parentPath?: string[];
   sap: string;
   name: string;
   parentSap: string | null;

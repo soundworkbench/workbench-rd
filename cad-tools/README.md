@@ -1,6 +1,6 @@
 # SoundWorkbench 4-CAD / ECAD 轻量化集成套件 (`cad-tools/`)
 
-本目录包含SoundWorkbench面向 **Cadence OrCAD CIS、Altium Designer、SolidWorks、UG (Siemens NX)** 四大研发设计工具的**零侵入、轻量化 PLM 集成套件**，直接对接线上 NocoBase PLM（默认地址 `https://workbench.example.com`）与 27,193+ SAP S/4HANA 物料主数据。
+本目录包含SoundWorkbench面向 **Cadence OrCAD CIS、Altium Designer、SolidWorks、UG (Siemens NX)** 四大研发设计工具的**零侵入、轻量化 PLM 集成套件**，直接对接线上 NocoBase PLM（默认地址 `https://workbench.example.com`）与 SAP S/4HANA 物料主数据。
 
 ---
 
@@ -78,7 +78,7 @@ export PLM_BASE_URL="https://workbench.example.com"
 export PLM_API_TOKEN="<您的 NocoBase 个人 API Key>"
 
 python3 cad-tools/ecad-bridge/swb_ecad_publish.py \
-  --sap-code 101-PCBA-2730 \
+  --sap-code 101-PCBA-X1 \
   --tool altium \
   --version B.2 \
   --bom ./Release/BOM/main_bom.csv \
@@ -117,13 +117,13 @@ export PLM_API_TOKEN="<您的 NocoBase 个人 API Key>"
 node dist/cli.js init --workspace ~/soundworkbench-cad-work --tool SolidWorks
 
 # 2. 从 PLM 拉取受控图档（自动写入并施加 OS 级 0444 只读保护，防止未检出误改）
-node dist/cli.js pull --workspace ~/soundworkbench-cad-work --sap 101-ASM-2730
+node dist/cli.js pull --workspace ~/soundworkbench-cad-work --sap 101-ASM-X1
 
 # 3. 检出图档（申请远端 PLM FOR UPDATE 行锁；若他人已锁返回 409 且本地保持 0444 只读！）
-node dist/cli.js checkout 101-ASM-2730 DemoDevice-X1_Housing.sldasm --workspace ~/soundworkbench-cad-work
+node dist/cli.js checkout 101-ASM-X1 DemoDevice-X1_Housing.sldasm --workspace ~/soundworkbench-cad-work
 
 # 4. 在 SolidWorks / UG 中正常编辑保存，完成后一键检入升版（自动上传原生图档 + 可选 STEP/PDF + BOM 对账 + 释放锁 + 恢复 0444 只读）
-node dist/cli.js checkin 101-ASM-2730 DemoDevice-X1_Housing.sldasm \
+node dist/cli.js checkin 101-ASM-X1 DemoDevice-X1_Housing.sldasm \
   --workspace ~/soundworkbench-cad-work \
   --version B.2 \
   --step ./staging/DemoDevice-X1_Housing.step \

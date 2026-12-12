@@ -123,11 +123,11 @@ describe('10 Collection Metadata Definitions vs Live Plugin Collections', () => 
     }
   });
 
-  it('exposes SAP 9001/9006/9003/9004 product types on rd_plm_parts', () => {
+  it('exposes SAP FERT/HALB/HAWA/ROH product types on rd_plm_parts', () => {
     const parts = WORKBENCH_COLLECTION_MAP.get('rd_plm_parts')!;
     const productType = parts.fields.find((f) => f.name === 'product_type')!;
     const values = (productType.uiSchema.enum ?? []).map((e) => e.value);
-    expect(values).toEqual(expect.arrayContaining(['9001', '9006', '9003', '9004']));
+    expect(values).toEqual(expect.arrayContaining(['FERT', 'HALB', 'HAWA', 'ROH']));
   });
 });
 

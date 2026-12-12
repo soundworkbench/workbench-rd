@@ -1,3 +1,4 @@
+import defaults from '../../../../../org/default/organization.json';
 import type {
   PlanningBundleData,
   WorkflowBand,
@@ -12,10 +13,10 @@ export const PDT_LANES: ReadonlyArray<{ id: Exclude<WorkflowBand, 'gate'>; name:
 ];
 
 export const PDP_STAGES = ['立项', '概念', '计划', '开发', '验证', '发布'] as const;
-export const LINES = ['声像噪声', '数采传感', '电声异响'] as const;
+export const LINES = ['便携仪器', '阵列成像', '数采平台'] as const;
 
 export function feishuProjectUrl(workItemId: string): string {
-  return `https://project.feishu.cn/35nhvt/ipdxm/detail/${encodeURIComponent(workItemId)}`;
+  return `${defaults.endpoints.planningBaseUrl}/project/detail/${encodeURIComponent(workItemId)}`;
 }
 
 export function getCurrentStage(wf: WorkflowData): string {
@@ -286,6 +287,66 @@ export function dateToPct(dateStr: string): number {
   const m = parts[1] ?? 12;
   const d = parts[2] ?? 1;
   return Math.max(0.5, Math.min(98.5, ((Date.UTC(y, m - 1, d) - start) / (end - start)) * 100));
+}
+
+const MS_PER_DAY = 86_400_000;
+const ROADMAP_PX_PER_DAY = 4;
+
+function parseRoadmapDate(value: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;
+}
+
+export function createRoadmapTimeline(today: string, dates: readonly string[]) {
+  const current = new Date(parseRoadmapDate(today));
+  const monthStart = (time: number, offset: number) => {
+    const date = new Date(time);
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() + offset);
+    return date.getTime();
+  };
+  let start = monthStart(current.getTime(), -6);
+  let end = monthStart(current.getTime(), 7);
+  for (const date of dates) {
+    const time = parseRoadmapDate(date);
+    if (!Number.isFinite(time)) continue;
+    start = Math.min(start, monthStart(time, 0));
+    end = Math.max(end, monthStart(time, 1));
+  }
+  const toPixels = (time: number) => (time / MS_PER_DAY) * ROADMAP_PX_PER_DAY;
+  const origin = toPixels(start);
+  const months = [];
+  for (let time = start; time < end; time = monthStart(time, 1)) {
+    const label = new Date(time).toISOString().slice(0, 7);
+    months.push({
+      label: label.replace('-', '/'),
+      left: toPixels(time) - origin,
+      width: toPixels(monthStart(time, 1)) - toPixels(time),
+      current: today.startsWith(label),
+    });
+  }
+  return {
+    origin,
+    months,
+    width: toPixels(end) - origin,
+    todayLeft: toPixels(current.getTime()) - origin,
+    position: (date: string) => toPixels(parseRoadmapDate(date)) - origin,
+  };
+}
+
+export function placeRoadmapCards<T>(
+  items: readonly T[], position: (item: T) => number, cardWidth: number, gap: number,
+) {
+  const rowEnds: number[] = [];
+  const placed = items.map((item) => {
+    const left = position(item);
+    const available = rowEnds.findIndex((end) => end + gap <= left);
+    const row = available === -1 ? rowEnds.length : available;
+    rowEnds[row] = left + cardWidth;
+    return { item, left, row };
+  });
+  return { placed, rowCount: rowEnds.length };
 }
 
 export type WaistKind = 'ind' | 'app' | 'fam' | 'line' | 'plat' | 'tp' | 'tech';

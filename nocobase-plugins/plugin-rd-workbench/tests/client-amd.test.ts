@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import * as React from 'react';
 import { describe, expect, it } from 'vitest';
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
@@ -50,17 +51,7 @@ describe('@soundworkbench/plugin-rd-workbench Client UMD + Named AMD Bundle', ()
     }
 
     const mockDeps: Record<string, any> = {
-      react: {
-        createElement: () => null,
-        Fragment: Symbol.for('react.fragment'),
-        useState: (v: any) => [v, () => {}],
-        useEffect: () => {},
-        useLayoutEffect: () => {},
-        useMemo: (fn: any) => fn(),
-        useCallback: (fn: any) => fn,
-        useRef: (v: any) => ({ current: v }),
-        forwardRef: (fn: any) => fn,
-      },
+      react: React,
       'react-dom': {
         createPortal: (n: any) => n,
       },
@@ -149,46 +140,70 @@ describe('@soundworkbench/plugin-rd-workbench Client UMD + Named AMD Bundle', ()
       { name: 'rd-workbench-tab', path: '/rd-workbench/:tab' },
     ]);
     expect(Object.keys(components).sort()).toEqual([
+      'RdCreateProjectWizard', 'RdTrGatePanel', 'RdEditableNodeDrawer', 'RdIntelIntakePanel',
+      'RdDualSourceSelectorPanel', 'RdPartDetailPage', 'RdInsightRecommendationsPanel', 'RdGtmHubView',
+      'RdBomRollupPanel',
+      'RdBomSubstitutePanel',
+      'RdCapacityBaselinePanel',
+      'RdEscalationCenterPanel',
+      'RdCommercialLoopPanel',
+      'RdDraftEbomEditorView',
+      'RdDrawingDiffWorkbench',
+      'RdEcnImpactPanel',
+      'RdTasksWbsView',
+      'RdCommandPaletteModal',
+      'RdWorkboxView',
+      'RdParametricSearchPanel',
+      'RdDfmeaSection',
+      'RdFirmwareBomPanel',
+      'RdDocRmaPilotPanel',
+      'RdDrawingPackagesView',
+      'RdPartEngineeringEditor',
+      'RdLabMetricsSection',
+      'RdTimesheetView',
       'RdFlowBlock',
+      'RdCbbTrlScorePanel',
+      'RdQualityBulkImportModal',
       'RdPlanningBlock',
       'RdPlmBlock',
       'RdRoadmapBlock',
       'RdWorkbenchBlock',
-    ]);
+    ].sort());
+    for (const component of Object.values(components)) expect(component).toBeDefined();
     expect(initializerGroups.length).toBe(1);
     expect(initializerGroups[0]!.item.children.length).toBe(5);
     expect(pinnedPlugins.length).toBe(1);
     expect(settingsPages.length).toBe(1);
   });
 
-  it('ships self-hosted occt-import-js JS + WASM assets, all 3 real STEP samples, v2.2.59 version, and zero external CDN URLs', () => {
+  it('excludes native assets while checking pinned test dependencies, all 3 generated STEP samples, package version, and zero external CDN URLs', () => {
     const pkgJson = JSON.parse(readFileSync(PACKAGE_JSON_PATH, 'utf8'));
     expect(pkgJson.version).toBe('2.2.60');
 
-    expect(existsSync(OCCT_JS_ASSET_PATH)).toBe(true);
-    expect(existsSync(OCCT_WASM_ASSET_PATH)).toBe(true);
-    expect(statSync(OCCT_JS_ASSET_PATH).size).toBeGreaterThan(20_000);
-    expect(statSync(OCCT_WASM_ASSET_PATH).size).toBeGreaterThan(1_000_000);
+    expect(existsSync(OCCT_JS_ASSET_PATH)).toBe(false);
+    expect(existsSync(OCCT_WASM_ASSET_PATH)).toBe(false);
+    expect(statSync(path.join(PLUGIN_ROOT, 'node_modules/occt-import-js/dist/occt-import-js.js')).size).toBeGreaterThan(20_000);
+    expect(statSync(path.join(PLUGIN_ROOT, 'node_modules/occt-import-js/dist/occt-import-js.wasm')).size).toBeGreaterThan(1_000_000);
 
     expect(existsSync(SAMPLE_STEP_PATH)).toBe(true);
     const stepText = readFileSync(SAMPLE_STEP_PATH, 'utf8');
     expect(stepText).toContain('ISO-10303-21;');
-    expect(stepText).toContain('DemoDevice_X1_Main_Housing_Body');
-    expect(stepText).toContain('DemoDevice_X1_Mic_Sensor_Collar');
+    expect(stepText).toContain('Block_x1_0');
+    expect(stepText).toContain('Block_x1_1');
 
     expect(existsSync(SAMPLE_DEMODAQ_STEP_PATH)).toBe(true);
     const demoDaqText = readFileSync(SAMPLE_DEMODAQ_STEP_PATH, 'utf8');
     expect(demoDaqText).toContain('ISO-10303-21;');
-    expect(demoDaqText).toContain('DemoDAQ_Enclosure_Body');
-    expect(demoDaqText).toContain('DemoDAQ_Front_IEPE_Plate');
-    expect(demoDaqText).toContain('DemoDAQ_Side_USBC_WiFi_Cap');
+    expect(demoDaqText).toContain('Block_daq_0');
+    expect(demoDaqText).toContain('Block_daq_1');
+    expect(demoDaqText).toContain('Block_daq_2');
 
     expect(existsSync(SAMPLE_DEMO_A1_STEP_PATH)).toBe(true);
     const demoA1Text = readFileSync(SAMPLE_DEMO_A1_STEP_PATH, 'utf8');
     expect(demoA1Text).toContain('ISO-10303-21;');
-    expect(demoA1Text).toContain('DemoArray_A1_Octagonal_Array_Plate');
-    expect(demoA1Text).toContain('DemoArray_A1_Camera_Main_Body');
-    expect(demoA1Text).toContain('DemoArray_A1_Handle_Grip');
+    expect(demoA1Text).toContain('Block_a1_0');
+    expect(demoA1Text).toContain('Block_a1_1');
+    expect(demoA1Text).toContain('Block_a1_2');
 
     const bundleCode = readFileSync(CLIENT_BUNDLE_PATH, 'utf8');
     expect(bundleCode).toContain('/static/plugins/@soundworkbench/plugin-rd-workbench/dist/client/assets/');

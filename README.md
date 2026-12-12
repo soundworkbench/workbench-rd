@@ -22,7 +22,7 @@ workbench-rd/
 │       └── organization.json  # Neutral default organization overlay (brand, tokens, endpoints, ERP mapping, demo SKUs)
 ├── scripts/
 │   └── verify-all.mjs         # Zero-dependency repository guardrails & multi-package test runner
-└── .github/                   # Free GitHub Actions CI, CodeQL security scanning, Dependabot & automated releases
+└── .github/                   # Free GitHub Actions CI, CodeQL security scanning, Dependabot & source checks
 ```
 
 ---
@@ -96,7 +96,7 @@ This repository includes ready-to-use GitHub workflows under `.github/`:
 
 - **CI (`.github/workflows/ci.yml`)**: Runs repository guardrails, TypeScript typechecks, production builds, unit tests across all 5 active packages, and STEP/org-contract smoke checks on every push and pull request to `main`.
 - **Security (`.github/workflows/security.yml`)**: Weekly and PR CodeQL analysis (`javascript-typescript` & `python`), dependency license/vulnerability review, and public hygiene guardrails.
-- **Release (`.github/workflows/release.yml`)**: Tagging `v*.*.*` verifies all suites, builds & packs plugin tarballs + CAD tools archives, generates `SHA256SUMS.txt`, and publishes a GitHub Release automatically.
+There is no release trigger. Source CI tests a disposable local archive. Distribution requires separate approval.
 - **Dependabot (`.github/dependabot.yml`)**: Weekly automated dependency updates for GitHub Actions and all npm subpackages.
 
 ---
@@ -104,3 +104,72 @@ This repository includes ready-to-use GitHub workflows under `.github/`:
 ## License
 
 Released under the [MIT License](LICENSE). (`nocobase-plugins/plugin-auth-oidc` is licensed under Apache-2.0.)
+
+## Default engineering modules
+
+The plugin registers 60 collections and uses logged-in API actions with
+per-module role checks. The client exposes embeddable components through
+NocoBase. A page schema supplies component properties. No page or external
+notification endpoint is provisioned. The standalone defect board requires
+its own service and stays outside this registration.
+
+The default configuration uses synthetic examples, empty measurement
+templates and FERT for finished goods. PostgreSQL is required for the
+engineering catalog. Tests use an embedded PostgreSQL instance for the
+temperature query, an in-memory host adapter for CJS plugin actions and a
+local AMD loader for the actual client bundle. They do not install a host.
+
+This is a source candidate. Previous release bundles remain in release history.
+The source tree excludes generated workbench distributions. Build from source in a disposable checkout.
+The build clears dist and module-build before compiling. A new release
+requires a version change and new release artifacts.
+
+Run this from a clean checkout with Node 22, npm 10 and Python 3.12.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+for dir in nocobase-plugins/plugin-rd-workbench nocobase-plugins/plugin-auth-oidc nocobase-scripts cad-tools/cad-agent; do
+  npm --prefix "$dir" ci --legacy-peer-deps --no-audit --no-fund
+done
+npm run check:guardrails
+npm run check:all
+```
+
+Each pull request targeting main and each push to main runs these checks on
+standard hosted runners. The tests use local fixtures. No organization
+configuration, live service or deployment credential is required.
+
+## Reproducible samples and notices
+
+The STEP examples contain rectangular prisms generated from integer coordinates.
+Run `node scripts/fixtures.mjs --write` inside the R&D plugin to regenerate all three.
+Every build checks exact bytes. The viewer integration tests verify parsing and part names.
+See `dist/THIRD_PARTY_NOTICES.md` after building for locked dependency provenance,
+and license texts. Native CAD binaries and loader are excluded from packages. Supply separately reviewed assets at the host path for interactive CAD viewing.
+No historical asset or tag should be replaced. Reproduce failures locally since
+CI scans command output and suppresses raw logs.
+
+## Engineering examples
+
+The default plugin mounts project lifecycle, part selection, quality, launch,
+intelligence, and recommendation actions. The sample process is generated from
+small independent rules in the server IPD module. It has no production approval
+authority. External connectors are disabled in default registrations. Callback,
+role administration and notification delivery are excluded. The shell search
+adapter attaches only when a compatible host registry exists.
+
+Use Node 22, Python 3 and the checked-in locks. The R&D tests use an embedded
+database and local fixtures. The root guardrail suite uses Vitest from the
+R&D package. Use npm run check:all after installing dependencies in each package.
+
+### Quality contracts
+
+The plugin's quality/readonly.mjs exports a conservative route policy for
+read-only QA contexts. The caller supplies the context, approved origin and
+session checks. The policy rejects unknown API paths. It does not grant access.
+Run `node quality/generate.mjs` inside the plugin to reproduce the example
+coverage matrix. Its scenarios are synthetic validation inputs, not live results.
+The browser CAD runtime must be supplied separately after review. Native assets
+are excluded from this source snapshot and its local smoke packages.
+
+See the [CAD parser source and license inventory](licenses/occt/README.md).

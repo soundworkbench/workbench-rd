@@ -124,7 +124,7 @@ function makeVaultFile(overrides: Partial<PlmVaultFile> = {}): PlmVaultFile {
 
 function makeBomResponse(): { bomRes: PlmBomResponse; summary: PlmBomSummaryCard } {
   const topPart = makePart({
-    sap: '9001-2730',
+    sap: 'FERT-DEMO',
     name: 'DemoDevice-X1 声暴露计整机',
     tool: 'SolidWorks',
     hasBom: true,
@@ -177,7 +177,7 @@ function makeBomResponse(): { bomRes: PlmBomResponse; summary: PlmBomSummaryCard
     bom: {
       id: 'DemoDevice-X1',
       productName: 'DemoDevice-X1 声暴露计',
-      material: '9001-2730',
+      material: 'FERT-DEMO',
       feishuProjId: 'DEMO-PROJ-001',
       baseRev: 'A.1',
       draftRev: 'A.2',
@@ -466,7 +466,7 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
 
     // Collapse root L0 node -> only L0 stays visible
     const toggleBtn = container.querySelector<HTMLButtonElement>(
-      'button[data-plm-tree-toggle="9001-2730"]',
+      'button[data-plm-tree-toggle="FERT-DEMO"]',
     )!;
     act(() => {
       toggleBtn.click();

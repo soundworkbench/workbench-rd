@@ -351,7 +351,7 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
     return {
       swapKey: 'plm-part-request',
       title: '新料查重与预编码申请',
-      subtitle: '实时检索 27,186 条 SAP 主数据防呆查重',
+      subtitle: '实时检索 SAP 主数据防呆查重',
       body: (
         <PlmPartRequestDrawer
           onSelectExistingSap={(sap) => setActiveDrawer({ kind: 'part', sap })}

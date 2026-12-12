@@ -198,7 +198,7 @@ function createMockNocoBaseApp(db: any) {
         query?: Record<string, string>;
         body?: Record<string, unknown>;
         headers?: Record<string, string>;
-        user?: { id: string | number; nickname?: string; username?: string; roles?: string[] };
+        user?: { id: string | number; nickname?: string; username?: string; isGuest?: boolean; roles?: string[] };
         role?: string;
         authCheck?: () => Promise<any>;
       } = {},
@@ -309,6 +309,76 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     process.env = { ...savedEnv };
   });
 
+  it('mounts the engineering modules in the built plugin under logged-in ACL only', async () => {
+    const representatives = [
+      ['rd_ipd_templates', 'ipdTemplates'],
+      ['rd_intel_signals', 'intelSignalsList'],
+      ['rd_defect_bridge_links', 'unifiedDefectsList'],
+      ['rd_gtm_launch_plans', 'gtmSummary'],
+      ['rd_insight_recommendations', 'insightSyncStatus'],
+      ['rd_plm_ext_part_cache', 'partSelectorSearch'],
+      ['rd_tech_trl_assessments', 'bomReuseScore'],
+      ['rd_plm_parts', 'engineeringCatalog'],
+      ['rd_plm_compliance_certs', 'plmComplianceBulkImport'],
+      ['rd_plm_part_target_costs', 'bomRollupCalculate'],
+      ['rd_plm_bom_substitutes', 'bomSubstitutesList'],
+      ['rd_dept_capacity_budgets', 'capacityHeatmap'],
+      ['rd_comments', 'commentsList'],
+      ['rd_business_cases', 'businessCasesList'],
+      ['rd_plm_draft_boms', 'draftBomsList'],
+      ['rd_plm_2d_markups', 'drawingDiffCandidates'],
+      ['rd_plm_ecn_dispositions', 'ecnImpactAnalyze'],
+      ['rd_ipd_tasks', 'ipdTasksList'],
+      ['rd_saved_views', 'savedViewsList'],
+      ['rd_approval_delegations', 'workboxSummary'],
+      ['rd_plm_param_templates', 'parametricCategoryTree'],
+      ['rd_plm_dfmea_items', 'dfmeaProjectOptions'],
+      ['rd_plm_firmware_releases', 'firmwareList'],
+      ['rd_doc_templates', 'docTemplateList'],
+      ['rd_plm_drawing_packages', 'drawingPkgList'],
+      ['rd_plm_part_audit_logs', 'plmPartMasterDetail'],
+    ] as const;
+    const rules = app._aclRules;
+    for (const name of ['ipdFeishuCardSend','ipdFeishuCardCallback','feishuApprovalDispatch','feishuApprovalCallback']) {
+      expect(rules.some((rule: any) => rule.actions.includes(name))).toBe(false);
+    }
+    expect(rules.some((rule: any) => rule.actions.includes('accessAllowlistUpsert'))).toBe(false);
+    expect(rules.some((rule: any) => rule.actions.includes('accessMemberRolesUpdate'))).toBe(false);
+    for (const [table, action] of representatives) {
+      expect(db.getCollection(table), table).toBeDefined();
+      expect(rules.some((r: any) => r.resource === table)).toBe(false);
+      expect(rules.filter((r: any) => r.actions.includes(action)).map((r: any) => r.condition)).toEqual(['loggedIn']);
+      expect((await app.invokeAction(action)).status, action).toBe(401);
+      expect((await app.invokeAction(action, { user: { id: 42, isGuest: true } })).status, action).toBe(401);
+    }
+    const user = { id: 42, roles: ['rd_engineer'] };
+    const unassigned = await app.invokeAction('labMetricTemplates', { user });
+    expect(unassigned.status).toBe(403);
+    db._rolesUsers.push({ userId: 42, roleName: 'rd_engineer' });
+    db._rolesUsers.push({ userId: 42, roleName: 'rd_builder' });
+    expect((await app.invokeAction('gtmSummary', { user })).status).toBe(200);
+    expect((await app.invokeAction('ipdTemplates', { user })).status).toBe(200);
+    for (const name of ['ipdProjectCreate', 'ipdNodeUpdate', 'ipdDeliverableBind', 'ipdTrDecide']) {
+      const deniedWrite = await app.invokeAction(name, {
+        user: { id: 93, roles: ['rd_builder'] }, method: 'POST', body: {},
+      });
+      expect(deniedWrite.status, name).toBe(403);
+    }
+    const created = await app.invokeAction('savedViewsUpsert', {
+      user, method: 'POST', body: { scope: 'tasks', name: 'Sprint', filters: {} },
+    });
+    expect(created.status).toBe(201);
+    const views = await app.invokeAction('savedViewsList', { user, query: { scope: 'tasks' } });
+    expect(views.body.items).toMatchObject([{ name: 'Sprint' }]);
+    const templates = await app.invokeAction('labMetricTemplates', { user });
+    expect(templates.status).toBe(200);
+    expect(templates.body.templates).toHaveLength(5);
+    expect(templates.body.templates[0].metrics[0].passed).toBeNull();
+    expect((await app.invokeAction('ipdTasksList', { user })).status).toBe(200);
+    const denied = await app.invokeAction('ipdTasksCreate', { user: { id: 5, roles: ['readonly'] } });
+    expect(denied.status).toBe(403);
+  });
+
   it('registers all 18 NocoBase collections with UI metadata, creates scale indexes, and seeds idempotently', async () => {
     const expectedCollections = [
       'rd_projects',
@@ -330,8 +400,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
       'rd_plm_requirements',
       'rd_plm_file_markups',
     ];
-    expect(Array.from(db._collections.keys())).toEqual(expectedCollections);
-    expect(db._executedSqls.filter((s: string) => s.startsWith('CREATE INDEX IF NOT EXISTS')).length).toBe(15);
+    expect(Array.from(db._collections.keys()).slice(0, 18)).toEqual(expectedCollections);
+    expect(db._executedSqls.slice(0, 15).filter((s: string) => s.startsWith('CREATE INDEX IF NOT EXISTS')).length).toBe(15);
 
     for (const colName of expectedCollections) {
       const col = db.getCollection(colName);
@@ -367,7 +437,7 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
 
   it('serves snapshot from rd_projects + rd_workflow_nodes and enforces syncMeegle auth + zero-PII guard', async () => {
     const snapRes = await app.invokeAction('snapshot', {
-      user: { id: 1, nickname: 'Jason' },
+      user: { id: 1, nickname: '开发工程师' },
     });
     expect(snapRes.status).toBe(200);
     expect(snapRes.body.projects.length).toBeGreaterThanOrEqual(6);
@@ -414,6 +484,7 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     // Valid syncMeegle via rd_meegle_sync role succeeds atomically and marks data_source = 'live'
     const validSync = await app.invokeAction('syncMeegle', {
       method: 'POST',
+      user: { id: 77, roles: ['rd_meegle_sync'] },
       role: 'rd_meegle_sync',
       body: {
         mode: 'workflow_patch',
@@ -462,7 +533,7 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     const first = await app.invokeAction('requestRefresh', {
       method: 'POST',
       body: { workItemId: 'DEMO-PROJ-001' },
-      user: { id: 7, nickname: 'Jason' },
+      user: { id: 7, nickname: '开发工程师' },
     });
     expect(first.status).toBe(200);
     expect(first.body.request.debounced).toBe(false);
@@ -471,7 +542,7 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     const second = await app.invokeAction('requestRefresh', {
       method: 'POST',
       body: { workItemId: 'DEMO-PROJ-001' },
-      user: { id: 7, nickname: 'Jason' },
+      user: { id: 7, nickname: '开发工程师' },
     });
     expect(second.body.request.debounced).toBe(true);
     expect(second.body.request.id).toBe(first.body.request.id);
@@ -546,7 +617,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     const co = await app.invokeAction('plmCadLock', {
       method: 'POST',
       body: { sap, fileName, action: 'checkout', note: '调整卡扣间隙' },
-      user: { id: 'u_101', nickname: '结构工程师' },
+      user: { id: 'u_101', nickname: '结构工程师', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
     });
     expect(co.status).toBe(200);
     expect(co.body.file.lockState).toBe('checked_out');
@@ -560,7 +632,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     const conflictCo = await app.invokeAction('plmCadLock', {
       method: 'POST',
       body: { sap, fileName, action: 'checkout' },
-      user: { id: 'u_202', nickname: '结构工程师' },
+      user: { id: 'u_202', nickname: '结构工程师', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
     });
     expect(conflictCo.status).toBe(409);
     expect(conflictCo.body.code).toBe('CAD_LOCK_CONFLICT');
@@ -569,7 +642,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     const conflictCi = await app.invokeAction('plmCadLock', {
       method: 'POST',
       body: { sap, fileName, action: 'checkin' },
-      user: { id: 'u_202', nickname: '结构工程师' },
+      user: { id: 'u_202', nickname: '结构工程师', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
     });
     expect(conflictCi.status).toBe(409);
     expect(conflictCi.body.code).toBe('CAD_LOCK_CONFLICT');
@@ -578,7 +652,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     const ci = await app.invokeAction('plmCadLock', {
       method: 'POST',
       body: { sap, fileName, action: 'checkin', note: '完成优化检入' },
-      user: { id: 'u_101', nickname: '结构工程师' },
+      user: { id: 'u_101', nickname: '结构工程师', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
     });
     expect(ci.status).toBe(200);
     expect(ci.body.file.lockState).toBe('controlled');
@@ -590,7 +665,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     // Create a clean ECN targeting a controlled released part
     const created = await app.invokeAction('plmCreateEcn', {
       method: 'POST',
-      user: { id: 'u_101', nickname: '结构工程师' },
+      user: { id: 'u_101', nickname: '结构工程师', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
       body: {
         title: 'DemoDevice-X1 整机标签升级',
         tool: 'SolidWorks',
@@ -606,7 +682,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     // Approve -> 待推 SAP
     const approved = await app.invokeAction('plmTransitionEcn', {
       method: 'POST',
-      user: { id: 'u_102', nickname: 'CCB 审核人' },
+      user: { id: 'u_102', nickname: 'CCB 审核人', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
       body: { id: ecnId, action: 'approve', comment: '同意变更' },
     });
     expect(approved.status).toBe(200);
@@ -615,7 +692,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     // Dry-run SAP validation on approved ECN
     const dryRun = await app.invokeAction('plmSapSync', {
       method: 'POST',
-      user: { id: 'u_102', nickname: 'CCB 审核人' },
+      user: { id: 'u_102', nickname: 'CCB 审核人', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
       body: { targetType: 'ecn', targetId: ecnId, mode: 'dry_run' },
     });
     expect(dryRun.status).toBe(200);
@@ -625,7 +703,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     // Push ECN to SAP -> 已生效 + creates queued SAP job + releases part
     const pushed = await app.invokeAction('plmTransitionEcn', {
       method: 'POST',
-      user: { id: 'u_102', nickname: 'CCB 审核人' },
+      user: { id: 'u_102', nickname: 'CCB 审核人', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
       body: { id: ecnId, action: 'push_sap' },
     });
     expect(pushed.status).toBe(200);
@@ -636,7 +715,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     // Verify SAP queue GET lists the created jobs
     const queue = await app.invokeAction('plmSapSync', {
       method: 'GET',
-      user: { id: 'u_102', nickname: 'CCB 审核人' },
+      user: { id: 'u_102', nickname: 'CCB 审核人', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
     });
     expect(queue.status).toBe(200);
     expect(queue.body.jobs.some((j: any) => j.targetId === ecnId)).toBe(true);
@@ -657,7 +737,7 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     // P2-7: public ACL action hydrates currentUser via ctx.auth.check() for NocoBase JWT callers
     const jwtRes = await app.invokeAction('hubSummary', {
       headers: { Authorization: 'Bearer nb-user-jwt-token' },
-      authCheck: async () => ({ id: 42, nickname: 'Jason', roles: ['rd_builder'] }),
+      authCheck: async () => ({ id: 42, nickname: '开发工程师', roles: ['rd_builder'] }),
     });
     expect(jwtRes.status).toBe(200);
     expect(jwtRes.body.totalProjects).toBeGreaterThan(0);
@@ -756,7 +836,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     db._lockCalls.length = 0;
     const ecnCreate = await app.invokeAction('plmCreateEcn', {
       method: 'POST',
-      user: { id: 'u_101', nickname: '结构工程师' },
+      user: { id: 'u_101', nickname: '结构工程师', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
       body: {
         title: '测试并发锁 ECN',
         tool: 'SolidWorks',
@@ -767,7 +848,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     });
     const ecnApprove = await app.invokeAction('plmTransitionEcn', {
       method: 'POST',
-      user: { id: 'u_102', nickname: '审批人' },
+      user: { id: 'u_102', nickname: '审批人', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
       body: { id: ecnCreate.body.ecn.id, action: 'approve' },
     });
     expect(ecnApprove.status).toBe(200);
@@ -779,7 +861,7 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     const enq = await app.invokeAction('requestRefresh', {
       method: 'POST',
       body: { workItemId: 'DEMO-PROJ-001' },
-      user: { id: 1, nickname: 'Jason' },
+      user: { id: 1, nickname: '开发工程师' },
     });
     const reqId = enq.body.request.id;
     const done1 = await app.invokeAction('syncRefreshComplete', {
@@ -803,7 +885,8 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
     expect(seededFile.toJSON().locked_by_user_id).toBeNull();
     const seededCheckin = await app.invokeAction('plmCadLock', {
       method: 'POST',
-      user: { id: '1', nickname: 'Jason' },
+      user: { id: '1', nickname: '开发工程师', roles: ['rd_engineer'] },
+      role: 'rd_engineer',
       body: {
         sap: 'DEMO-X1-010',
         fileName: 'DEMO_X1_HSG_ASM.prt',
@@ -818,7 +901,7 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
   it('prevents NocoBase dataWrapping from stripping bom/diffSummary on plmBom & plmBomDiff', async () => {
     const bomRes = await app.invokeAction('plmBom', {
       query: { productId: 'DemoDevice-X1' },
-      user: { id: 1, nickname: 'Jason' },
+      user: { id: 1, nickname: '开发工程师' },
     });
     expect(bomRes.status).toBe(200);
     expect(bomRes.withoutDataWrapping).toBe(true);
@@ -831,7 +914,7 @@ describe('@soundworkbench/plugin-rd-workbench Server CJS Runtime', () => {
 
     const diffRes = await app.invokeAction('plmBomDiff', {
       query: { productId: 'DemoDevice-X1' },
-      user: { id: 1, nickname: 'Jason' },
+      user: { id: 1, nickname: '开发工程师' },
     });
     expect(diffRes.status).toBe(200);
     expect(diffRes.withoutDataWrapping).toBe(true);

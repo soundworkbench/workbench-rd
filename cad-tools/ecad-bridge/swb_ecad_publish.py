@@ -829,12 +829,66 @@ class PlmHttpClient:
             },
         )
 
-    def list_vault_files(self, sap_code: str) -> Dict[str, Any]:
-        return self._request_json(
-            "GET",
-            "/api/rdWorkbench:plmVaultFiles",
-            query={"sapCode": sap_code},
-        )
+    def list_vault_files(self, sap_code: str, page_size: int = 200) -> Dict[str, Any]:
+        collected: List[Dict[str, Any]] = []
+        seen_ids: set = set()
+        page = 1
+        total = 0
+        max_pages = 500
+
+        while page <= max_pages:
+            res = self._request_json(
+                "GET",
+                "/api/rdWorkbench:plmVaultFiles",
+                query={
+                    "sapCode": sap_code,
+                    "page": str(page),
+                    "pageSize": str(page_size),
+                },
+            )
+            if not isinstance(res, dict):
+                break
+            batch = res.get("items")
+            if not isinstance(batch, list):
+                batch = res.get("files") if isinstance(res.get("files"), list) else []
+
+            if isinstance(res.get("total"), int):
+                total = res["total"]
+
+            added = 0
+            for item in batch:
+                if not isinstance(item, dict):
+                    continue
+                key = str(
+                    item.get("fileId")
+                    or f"{item.get('sapCode', '')}:{item.get('fileName', '')}:{item.get('version', '')}"
+                )
+                if key not in seen_ids:
+                    seen_ids.add(key)
+                    collected.append(item)
+                    added += 1
+
+            total_pages = res.get("totalPages")
+            effective_page_size = (
+                res["pageSize"]
+                if isinstance(res.get("pageSize"), int) and res["pageSize"] > 0
+                else page_size
+            )
+            if len(batch) == 0 or added == 0:
+                break
+            if isinstance(total_pages, int) and page >= total_pages:
+                break
+            if isinstance(res.get("total"), int) and len(collected) >= res["total"]:
+                break
+            if not isinstance(total_pages, int) and len(batch) < effective_page_size:
+                break
+            page += 1
+
+        return {
+            "total": max(total, len(collected)),
+            "items": collected,
+            "files": collected,
+        }
 
     def upload_vault_file(
         self,
@@ -1237,7 +1291,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         prog="swb_ecad_publish.py",
         description="SoundWorkbench ECAD (Cadence OrCAD / Altium Designer) 一键校验、打包与 PLM 受控发布工具",
     )
-    parser.add_argument("--sap-code", required=True, help="父件 PCBA SAP 料号，例如 101-PCBA-2730")
+    parser.add_argument("--sap-code", required=True, help="父件 PCBA SAP 料号，例如 101-PCBA-X1")
     parser.add_argument(
         "--tool",
         required=True,

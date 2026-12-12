@@ -15,9 +15,9 @@
     "package.json"
   ],
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.mjs && node scripts/build-modules.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "node scripts/verify-suite.mjs && vitest run",
     "pack:tgz": "mkdir -p dist-tar && npm pack --pack-destination dist-tar"
   },
   "peerDependencies": {
@@ -48,6 +48,8 @@
     "typescript": "5.9.3",
     "vite": "6.4.6",
     "vitest": "3.2.7",
-    "zod": "3.25.76"
+    "zod": "3.25.76",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3"
   }
 }

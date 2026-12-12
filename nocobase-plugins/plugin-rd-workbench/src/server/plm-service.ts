@@ -26,7 +26,7 @@ export {
   bumpPlmRevision,
   loadPartsBySapCodes,
 } from './plm/common';
-export { getPlmHubSummaryCounters, getPlmOverview } from './plm/overview-service';
+export { getPlmBomOverview, getPlmHubSummaryCounters, getPlmOverview } from './plm/overview-service';
 export { listParts, getPartDetail, createPart, updatePart } from './plm/parts-service';
 export { searchBoms, getBom, computeBomDiff, type GetBomOptions } from './plm/bom-service';
 export { getWhereUsed, type GetWhereUsedOptions } from './plm/bom-where-used-service';

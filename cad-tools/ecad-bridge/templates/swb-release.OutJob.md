@@ -59,7 +59,7 @@ Project Outputs for DemoDevice-X1_MainBoard\
 
 ### ⑤ Project Parameters（供 AltiumPublish.pas 自动读取）
 在 Altium 工程属性（`Project Options -> Parameters`）中预先维护以下两个参数：
-- `SAP_Code`: 父件 PCBA SAP 料号（例如 `101-PCBA-2730`）
+- `SAP_Code`: 父件 PCBA SAP 料号（例如 `101-PCBA-X1`）
 - `Revision`: 目标发布版本（例如 `B.2`）
 
 ---
@@ -70,7 +70,7 @@ Project Outputs for DemoDevice-X1_MainBoard\
 2. 在 Altium 中运行脚本 `DXP -> Run Script -> AltiumPublish.pas -> soundworkbenchPublishToPlm`（或直接在命令行执行）：
    ```powershell
    python C:\SoundWorkbench\cad-tools\ecad-bridge\swb_ecad_publish.py `
-     --sap-code 101-PCBA-2730 `
+     --sap-code 101-PCBA-X1 `
      --tool altium `
      --version B.2 `
      --bom "Release\BOM\DemoDevice-X1_MainBoard_BOM.csv" `

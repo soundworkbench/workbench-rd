@@ -59,10 +59,10 @@ export async function startMockPlmServer(
   const lockCalls: Array<Record<string, unknown>> = [];
 
   const sapParts = new Map<string, { sap: string; name: string; rev: string; lifecycle: string }>([
-    ['101-ASM-2730', { sap: '101-ASM-2730', name: 'DemoDevice-X1 防爆声学成像仪整机结构', rev: 'A.1', lifecycle: '已发布' }],
-    ['9006-HSG-001', { sap: '9006-HSG-001', name: '压铸铝合金前壳体', rev: 'B.1', lifecycle: '已发布' }],
-    ['9004-SCR-M3', { sap: '9004-SCR-M3', name: '不锈钢防松螺钉 M3x8', rev: 'A.1', lifecycle: '已发布' }],
-    ['9003-MIC-ARR', { sap: '9003-MIC-ARR', name: '128 阵元超声麦克风模组', rev: 'A.2', lifecycle: '已发布' }],
+    ['101-ASM-X1', { sap: '101-ASM-X1', name: 'DemoDevice-X1 示例设备整机结构', rev: 'A.1', lifecycle: '已发布' }],
+    ['HALB-HSG-001', { sap: 'HALB-HSG-001', name: '压铸铝合金前壳体', rev: 'B.1', lifecycle: '已发布' }],
+    ['ROH-SCR-M3', { sap: 'ROH-SCR-M3', name: '不锈钢防松螺钉 M3x8', rev: 'A.1', lifecycle: '已发布' }],
+    ['HAWA-MIC-ARR', { sap: 'HAWA-MIC-ARR', name: '传感模组', rev: 'A.2', lifecycle: '已发布' }],
   ]);
 
   const seedVaultFile: MockPlmServerContext['seedVaultFile'] = (params) => {
@@ -160,10 +160,33 @@ export async function startMockPlmServer(
     if (req.method === 'GET' && pathname === '/api/rdWorkbench:plmVaultFiles') {
       const sapCode = urlObj.searchParams.get('sapCode') ?? '';
       const cat = urlObj.searchParams.get('fileCategory') ?? '';
-      const items = vaultFiles.filter(
-        (f) => (!sapCode || f.sapCode === sapCode) && (!cat || f.fileCategory === cat),
+      const q = (urlObj.searchParams.get('q') ?? '').trim().toLowerCase();
+      const page = Math.max(1, Number.parseInt(urlObj.searchParams.get('page') ?? '1', 10) || 1);
+      const requestedPageSize =
+        Number.parseInt(urlObj.searchParams.get('pageSize') ?? '50', 10) || 50;
+      const pageSize = Math.min(50, Math.max(1, requestedPageSize));
+      const matched = vaultFiles.filter(
+        (f) =>
+          (!sapCode || f.sapCode === sapCode) &&
+          (!cat || f.fileCategory === cat) &&
+          (!q ||
+            f.fileName.toLowerCase().includes(q) ||
+            f.sapCode.toLowerCase().includes(q) ||
+            f.fileId.toLowerCase().includes(q)),
       );
-      sendJson(res, 200, { total: items.length, items });
+      const total = matched.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const start = (page - 1) * pageSize;
+      const items = matched.slice(start, start + pageSize);
+      sendJson(res, 200, {
+        total,
+        totalAll: vaultFiles.length,
+        page,
+        pageSize,
+        totalPages,
+        items,
+        files: items,
+      });
       return;
     }
 

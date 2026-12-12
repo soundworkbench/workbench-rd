@@ -14,6 +14,8 @@ import {
   getVaultRootDir,
   resolveSafeStoragePath,
 } from '../vault-storage-adapter';
+import { authorizePackageFileDownload } from '../drawing-pkg/drawing-package-workflow';
+import type { DrawingPkgActor } from '../drawing-pkg/drawing-package-service';
 import {
   assertActiveEcnForMaterial,
   PlmServiceError,
@@ -25,12 +27,10 @@ import {
   evaluateVaultRevisionGuard,
 } from './state-machines';
 import {
-  BUNDLED_SAMPLE_STEPS,
   compareVaultRevisionsAsc,
   type CreateVaultRevisionParams,
   deriveDefaultDocMasterId,
   findRowsByDocMasterId,
-  is3dCadFileName,
   loadBundledSampleStepBuffer,
   mapVaultFileRow,
   nextMajorLetter,
@@ -188,6 +188,8 @@ export async function createVaultFileRevisionInTx(
         sha256: params.sha256,
         storage_key: params.storageKey,
         lifecycle: 'WIP',
+        drawing_package_id: null,
+        signoff_locked: false,
         uploaded_by: actor.name,
         uploaded_by_user_id: actor.userId,
         uploaded_at: new Date(nowMs),
@@ -201,13 +203,31 @@ export async function createVaultFileRevisionInTx(
 
 // ==================== Vault File Actions ====================
 
+export const VAULT_DEFAULT_PAGE_SIZE = 50;
+export const VAULT_MAX_PAGE_SIZE = 200;
+export const VAULT_MAX_PAGE = 100_000;
+
+/**
+ * Escapes PostgreSQL LIKE/ILIKE wildcards (`\`, `%`, `_`) so user search input
+ * is matched literally against parameterized `ESCAPE '\'` predicates.
+ */
+export function escapeVaultLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
 export interface ListVaultFilesFilter {
   sapCode?: string;
   fileCategory?: string;
+  category?: string;
   lifecycle?: string;
+  lifecycleState?: string;
+  status?: string;
   docMasterId?: string;
   latestOnly?: boolean;
   q?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
 }
 
 export async function listVaultFiles(
@@ -215,13 +235,28 @@ export async function listVaultFiles(
   filter: ListVaultFilesFilter = {},
 ): Promise<PlmVaultFilesListResponse> {
   const sapCode = (filter.sapCode ?? '').trim();
-  const fileCategory = (filter.fileCategory ?? '').trim();
-  const lifecycle = (filter.lifecycle ?? '').trim();
+  const fileCategory = (filter.fileCategory ?? filter.category ?? '').trim();
+  const lifecycle = (filter.lifecycle ?? filter.lifecycleState ?? filter.status ?? '').trim();
   const docMasterId = (filter.docMasterId ?? '').trim();
   const latestOnly = filter.latestOnly === true;
-  const q = (filter.q ?? '').trim();
+  const q = (filter.q ?? filter.search ?? '').trim();
+
+  const rawPage = Number(filter.page);
+  const page =
+    Number.isFinite(rawPage) && rawPage >= 1
+      ? Math.min(VAULT_MAX_PAGE, Math.floor(rawPage))
+      : 1;
+  const rawPageSize = Number(filter.pageSize);
+  const pageSize =
+    Number.isFinite(rawPageSize) && rawPageSize >= 1
+      ? Math.min(VAULT_MAX_PAGE_SIZE, Math.floor(rawPageSize))
+      : VAULT_DEFAULT_PAGE_SIZE;
+  const offset = (page - 1) * pageSize;
 
   let rawRows: Record<string, any>[] = [];
+  let total = 0;
+  let totalAll = 0;
+
   if (isPostgresDb(db)) {
     const clauses: string[] = [];
     const params: unknown[] = [];
@@ -245,23 +280,66 @@ export async function listVaultFiles(
       clauses.push(`COALESCE(is_latest, TRUE) = TRUE`);
     }
     if (q) {
-      params.push(`%${q}%`);
+      params.push(`%${escapeVaultLikePattern(q)}%`);
       const idx = params.length;
       clauses.push(
-        `(file_id ILIKE $${idx} OR sap_code ILIKE $${idx} OR file_name ILIKE $${idx} OR COALESCE(doc_master_id, '') ILIKE $${idx} OR COALESCE(note, '') ILIKE $${idx})`,
+        `(file_id ILIKE $${idx} ESCAPE '\\' OR sap_code ILIKE $${idx} ESCAPE '\\' OR file_name ILIKE $${idx} ESCAPE '\\' OR COALESCE(doc_master_id, '') ILIKE $${idx} ESCAPE '\\' OR COALESCE(drawing_no, '') ILIKE $${idx} ESCAPE '\\' OR COALESCE(drawing_package_id, '') ILIKE $${idx} ESCAPE '\\' OR COALESCE(note, '') ILIKE $${idx} ESCAPE '\\')`,
       );
     }
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    rawRows = await runPgSelect(
-      db,
-      `SELECT * FROM rd_plm_files ${whereSql} ORDER BY uploaded_at DESC, id DESC LIMIT 500`,
-      params,
-    );
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+    const pageParams = [...params, pageSize, offset];
+
+    // Single-statement CTE snapshot so total, totalAll, and paged rows are read from one consistent MVCC snapshot
+    const snapshotSql =
+      clauses.length > 0
+        ? `WITH
+  all_count AS (SELECT COUNT(*)::int AS total_all FROM rd_plm_files),
+  filtered AS (SELECT * FROM rd_plm_files ${whereSql}),
+  filtered_count AS (SELECT COUNT(*)::int AS total FROM filtered),
+  paged AS (SELECT * FROM filtered ORDER BY uploaded_at DESC, id DESC LIMIT $${limitIdx} OFFSET $${offsetIdx})
+SELECT
+  (SELECT total FROM filtered_count) AS total,
+  (SELECT total_all FROM all_count) AS total_all,
+  COALESCE((SELECT json_agg(row_to_json(p) ORDER BY p.uploaded_at DESC, p.id DESC) FROM paged p), '[]'::json) AS rows`
+        : `WITH
+  filtered AS (SELECT * FROM rd_plm_files),
+  filtered_count AS (SELECT COUNT(*)::int AS total FROM filtered),
+  paged AS (SELECT * FROM filtered ORDER BY uploaded_at DESC, id DESC LIMIT $${limitIdx} OFFSET $${offsetIdx})
+SELECT
+  (SELECT total FROM filtered_count) AS total,
+  (SELECT total FROM filtered_count) AS total_all,
+  COALESCE((SELECT json_agg(row_to_json(p) ORDER BY p.uploaded_at DESC, p.id DESC) FROM paged p), '[]'::json) AS rows`;
+
+    const snapshotRows = await runPgSelect<{
+      total: number;
+      total_all: number;
+      rows: unknown;
+    }>(db, snapshotSql, pageParams);
+
+    const snap = snapshotRows[0];
+    total = Number(snap?.total ?? 0);
+    totalAll = Number(snap?.total_all ?? total);
+    if (Array.isArray(snap?.rows)) {
+      rawRows = snap.rows as Record<string, any>[];
+    } else if (typeof snap?.rows === 'string' && snap.rows.trim()) {
+      try {
+        const parsed = JSON.parse(snap.rows);
+        rawRows = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        rawRows = [];
+      }
+    } else {
+      rawRows = [];
+    }
   } else {
     const col = db.getCollection('rd_plm_files');
     const all = col ? await col.model.findAll({ order: [['id', 'DESC']] }) : [];
+    const allPlain = all.map(toPlain);
+    totalAll = allPlain.length;
     const qLower = q.toLowerCase();
-    rawRows = all.map(toPlain).filter((r) => {
+    const filteredRows = allPlain.filter((r) => {
       if (sapCode && String(r.sap_code) !== sapCode) return false;
       if (fileCategory && fileCategory !== 'ALL' && String(r.file_category) !== fileCategory) {
         return false;
@@ -275,15 +353,41 @@ export async function listVaultFiles(
           String(r.sap_code ?? '').toLowerCase().includes(qLower) ||
           String(r.file_name ?? '').toLowerCase().includes(qLower) ||
           String(r.doc_master_id ?? '').toLowerCase().includes(qLower) ||
+          String(r.drawing_no ?? '').toLowerCase().includes(qLower) ||
+          String(r.drawing_package_id ?? '').toLowerCase().includes(qLower) ||
           String(r.note ?? '').toLowerCase().includes(qLower);
         if (!hit) return false;
       }
       return true;
     });
+    total = filteredRows.length;
+    rawRows = filteredRows.slice(offset, offset + pageSize);
   }
 
-  const items = rawRows.map(mapVaultFileRow);
-  return { total: items.length, items };
+  const items = rawRows.map((row) => {
+    const mapped = mapVaultFileRow(row);
+    const hasDrawingPkg = Boolean(
+      (typeof row.drawing_package_id === 'string' && row.drawing_package_id.trim()) ||
+        row.signoff_locked === true,
+    );
+    if (hasDrawingPkg && row.signoff_locked !== false) {
+      return {
+        ...mapped,
+        note: mapped.note || '[结构图纸包受控 · 先签后下锁定]',
+      };
+    }
+    return mapped;
+  });
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  return {
+    total,
+    totalAll,
+    page,
+    pageSize,
+    totalPages,
+    items,
+    files: items,
+  };
 }
 
 export async function getVaultFileHistory(
@@ -340,11 +444,9 @@ export async function readAndVerifyVaultBlob(
   const storageKey = String(plain.storage_key ?? '');
   const vaultRoot = getVaultRootDir(env);
   const matchedSampleStep = resolveBundledSampleStep(file.fileId, storageKey, file.fileName);
-  const isSeededSampleStep =
-    Boolean(matchedSampleStep) || (storageKey.startsWith('seed/') && is3dCadFileName(file.fileName));
 
-  if (isSeededSampleStep) {
-    const spec = matchedSampleStep ?? BUNDLED_SAMPLE_STEPS[0]!;
+  if (matchedSampleStep) {
+    const spec = matchedSampleStep;
     const targetKey =
       !storageKey || storageKey.startsWith('seed/') ? spec.materializedKey : storageKey;
     const targetPath = resolveSafeStoragePath(vaultRoot, targetKey);
@@ -383,7 +485,7 @@ export async function readAndVerifyVaultBlob(
       `文件名称: ${file.fileName}`,
       `受控版本: ${file.version} (${file.lifecycle})`,
       `SHA-256: ${file.sha256}`,
-      `备注: ${file.note || '研发工作台受控文档'}`,
+      `备注: ${file.note || '受控文档'}`,
     ].join('\n');
     return {
       buffer: Buffer.from(syntheticText, 'utf8'),
@@ -415,6 +517,7 @@ export async function downloadVaultFile(
   fileId: string,
   inline = false,
   env: Record<string, string | undefined> = process.env,
+  actor?: WorkbenchActor & { roles?: string[] },
 ): Promise<VaultDownloadPayload> {
   const cleanId = fileId.trim();
   if (!cleanId) {
@@ -426,10 +529,38 @@ export async function downloadVaultFile(
     throw new PlmServiceError('VAULT_FILE_NOT_FOUND', 404, `未找到受控电子仓文件：${cleanId}`);
   }
   const plain = toPlain(row);
-  const file = mapVaultFileRow(plain);
+
+  // P0-1 Security Redline: Enforce structural drawing package sign-before-download lock even via generic vault endpoint
+  let effectivePlain = plain;
+  const drawingPackageId =
+    typeof plain.drawing_package_id === 'string' ? plain.drawing_package_id.trim() : '';
+  if (drawingPackageId) {
+    const drawingActor: DrawingPkgActor = {
+      userId: actor?.userId ?? null,
+      name: actor?.name ?? '研发用户',
+      roles: actor?.roles ?? [],
+    };
+    const authz = await authorizePackageFileDownload(db, drawingPackageId, cleanId, drawingActor);
+    if (authz.file.stamped_storage_path) {
+      effectivePlain = {
+        ...plain,
+        storage_key: authz.preferredStoragePath,
+        sha256: authz.file.stamped_sha256 ?? '',
+      };
+    }
+  } else if (plain.signoff_locked === true) {
+    throw new PlmServiceError(
+      'SIGNOFF_REQUIRED_BEFORE_DOWNLOAD',
+      403,
+      '该受控图档已启用「先签后下」锁，完成会签并盖章签发后方可下载',
+      { fileId: cleanId },
+    );
+  }
+
+  const file = mapVaultFileRow(effectivePlain);
   const { safeName, ext } = sanitizeVaultFileName(file.fileName);
 
-  const { buffer, effectiveSha256 } = await readAndVerifyVaultBlob(plain, file, env);
+  const { buffer, effectiveSha256 } = await readAndVerifyVaultBlob(effectivePlain, file, env);
 
   const contentType = SUPPORTED_3D_EXTENSIONS.has(ext)
     ? 'application/octet-stream'
@@ -481,6 +612,17 @@ export async function transitionVaultFileLifecycle(
       throw new PlmServiceError('VAULT_FILE_NOT_FOUND', 404, `未找到受控图档：${fileId}`);
     }
     const plain = toPlain(row);
+    if (
+      (typeof plain.drawing_package_id === 'string' && plain.drawing_package_id.trim()) ||
+      plain.signoff_locked === true
+    ) {
+      throw new PlmServiceError(
+        'DRAWING_PACKAGE_GOVERNED_FILE',
+        409,
+        '该图档归属受控结构图纸发布包，必须经由图纸包会签与矢量红章签发流程发布，禁止通过通用电子仓流转接口绕过',
+        { fileId, drawingPackageId: plain.drawing_package_id ?? null },
+      );
+    }
     const current = String(plain.lifecycle ?? 'WIP') as PlmVaultFileLifecycle;
 
     const transitionPlan = unwrapStateMachineResult(

@@ -612,7 +612,7 @@ export function PlmNewEcrFormContent({
       </div>
 
       <div className="plm-field">
-        <label htmlFor="plmNewEcrSapSearch">目标物料（检索 27k SAP 料号或下拉选择）</label>
+        <label htmlFor="plmNewEcrSapSearch">目标物料（检索 SAP 料号或下拉选择）</label>
         <div style={{ display: 'flex', gap: 6 }}>
           <input
             id="plmNewEcrSapSearch"
